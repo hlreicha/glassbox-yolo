@@ -533,8 +533,8 @@ class RandomAffine:
         s[0, 1] = shear_x
         s[1, 0] = shear_y
 
-        tx = random.uniform(-self.translate, self.translate) * self.imgsz + border[0]
-        ty = random.uniform(-self.translate, self.translate) * self.imgsz + border[1]
+        tx = random.uniform(-self.translate, self.translate) * self.imgsz
+        ty = random.uniform(-self.translate, self.translate) * self.imgsz
         t = np.eye(3, dtype=np.float32)
         t[0, 2] = tx
         t[1, 2] = ty
