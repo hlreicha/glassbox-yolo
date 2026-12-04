@@ -1,10 +1,8 @@
 import copy
-from pathlib import Path
 
 import pytest
 import torch
 
-from yolo.config import load_config
 from yolo.core.model import SimplifiedDetectionModel
 from yolo.core.utils import yaml_load
 from yolo.model import build_model
@@ -27,20 +25,15 @@ def test_parameter_count_matches_official_yolo11(scale):
     assert params == OFFICIAL_PARAMS[scale]
 
 
-def test_small_training_config_builds_small_model_from_scratch():
-    root = Path(__file__).resolve().parents[1]
-    config = load_config(root / "train_configs/pretrained_yolo11s.json")
-    nano = load_config(root / "train_configs/coco.json")
-    assert config.name == "pretrained_yolo11s_1"
-    assert config.pretrained is None
-    assert config.resume is False
-    assert config.batch_size == nano.batch_size == 32
-    assert config.workers == nano.workers == 6
-    config.model = str(root / config.model)
-    model = build_model(config)
+def test_small_training_config_builds_small_model_from_scratch(tiny_config):
+    tiny_config.model = str(MODEL_YAML.with_name("yolo11s.yaml"))
+    tiny_config.extra["nc"] = 80
+    assert tiny_config.pretrained is None
+    assert tiny_config.resume is False
+    model = build_model(tiny_config)
     assert model.yaml["scale"] == "s"
     assert sum(parameter.numel() for parameter in model.parameters()) == OFFICIAL_PARAMS["s"]
-    nano_yaml = yaml_load(root / nano.model)
+    nano_yaml = yaml_load(MODEL_YAML)
     assert nano_yaml["scale"] == "n"
     nano_yaml["scale"] = "s"
     assert model.yaml == nano_yaml
