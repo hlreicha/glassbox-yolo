@@ -79,16 +79,23 @@ python -m yolo.train --config train_configs/my_config.json --resume runs/my_proj
 
 ### Pretrained YOLO11 weights
 
-YOLO11n and YOLO11s has been pretrained so far. `trained_models/` is not tracked in git, so download the checkpoints from the [pretrained-weights-v1 release](https://github.com/hlreicha/glassbox-yolo/releases/tag/pretrained-weights-v1) and place them at the paths below. Each pretrained checkpoint needs two things specified in the training config:
+YOLO11n and YOLO11s has been pretrained so far. `trained_models/` is not tracked in git, so download the checkpoints from the [pretrained-weights-v2 release](https://github.com/hlreicha/glassbox-yolo/releases/tag/pretrained-weights-v2) and place them at the paths below. Each pretrained checkpoint needs two things specified in the training config:
 - The model config YAML (`yolo/model_config/yolo11.yaml`), with `scale` set to match (`n` or `s`)
 - A checkpoint (`train/weights/best.pt`)
 
 | Model | Model config | Download | Place at |
 |---|---|---|---|
-| YOLO11n scratch | `yolo/model_config/yolo11.yaml` (`scale: n`) | [yolo11n-best.pt](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v1/yolo11n-best.pt) | `trained_models/pretrain_models/pretrained_yolo11n/train/weights/best.pt` |
-| YOLO11s scratch | `yolo/model_config/yolo11.yaml` (`scale: s`) | [yolo11s-best.pt](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v1/yolo11s-best.pt) | `trained_models/pretrain_models/pretrained_yolo11s/train/weights/best.pt` |
+| YOLO11n scratch | `yolo/model_config/yolo11.yaml` (`scale: n`) | [pretrained_yolo11n.pt](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v2/pretrained_yolo11n.pt) | `trained_models/pretrain_models/pretrained_yolo11n/train/weights/best.pt` |
+| YOLO11s scratch | `yolo/model_config/yolo11.yaml` (`scale: s`) | [pretrained_yolo11s.pt](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v2/pretrained_yolo11s.pt) | `trained_models/pretrain_models/pretrained_yolo11s/train/weights/best.pt` |
 
-ONNX exports of both are also on the release page ([yolo11n-best.onnx](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v1/yolo11n-best.onnx), [yolo11s-best.onnx](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v1/yolo11s-best.onnx)) if you just want to run inference without training.
+COCO val2017 results at image size 640, using the best PyTorch EMA weights:
+
+| Model | mAP50 (%) | mAP50-95 (%) |
+|---|---|---|
+| YOLO11n | 54.24 | 38.31 |
+| YOLO11s | 62.71 | 45.32 |
+
+ONNX exports of both are also on the release page ([pretrained_yolo11n.onnx](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v2/pretrained_yolo11n.onnx), [pretrained_yolo11s.onnx](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v2/pretrained_yolo11s.onnx)) if you just want to run inference without training.
 
 Example config for starting from YOLO11n:
 
