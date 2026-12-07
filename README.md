@@ -55,6 +55,23 @@ Train configs are JSON or YAML files. See `train_configs/` for examples.
 python -m yolo.train --config train_configs/my_config.json
 ```
 
+To train the [MobileNetV4-Hybrid-Medium + YOLO11n detector](./yolo/model_config/mobilenetv4_hybrid_medium_yolo11n.yaml)
+on COCO, set `data` in the [training config](./train_configs/mobilenetv4_hybrid_medium_coco.json) to your COCO dataset YAML and run:
+
+```bash
+python -m yolo.train --config train_configs/mobilenetv4_hybrid_medium_coco.json
+```
+
+The backbone loads ImageNet weights through `timm` (downloaded on first use unless cached).
+The YOLO neck and detection head train from scratch; no YOLO checkpoint is required.
+
+For a smaller convolution-only backbone with the same neck, head, and COCO schedule,
+use the [MobileNetV4-Conv-Small training config](./train_configs/mobilenetv4_conv_small_coco.json):
+
+```bash
+python -m yolo.train --config train_configs/mobilenetv4_conv_small_coco.json
+```
+
 CLI overrides:
 
 ```bash

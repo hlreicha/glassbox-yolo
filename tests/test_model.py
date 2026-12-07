@@ -1,8 +1,11 @@
 import copy
 
 import pytest
+import timm
 import torch
 
+from yolo.core import builder
+from yolo.config import load_config
 from yolo.core.model import SimplifiedDetectionModel
 from yolo.core.utils import yaml_load
 from yolo.model import build_model
@@ -59,3 +62,44 @@ def test_default_conv_init_is_not_overridden():
     # Default init gives std ~0.017 on this layer; Kaiming fan_out would give ~0.042.
     model = build("n")
     assert model.model[5].conv.weight.std() < 0.03
+
+
+def test_mobilenet_stages_share_one_backbone_and_preserve_routing(monkeypatch):
+    loads = []
+
+    def load_backbone(in_channels):
+        loads.append(in_channels)
+        return timm.create_model("mobilenetv4_hybrid_medium", pretrained=False, in_chans=in_channels)
+
+    monkeypatch.setattr(builder, "load_mobilenetv4_backbone", load_backbone)
+    stages = [
+        {f"MobileNetv4Stage{i}": {"from_idx": -1, "num_of_repeats": 1, "args": []}}
+        for i in (1, 2, 3)
+    ]
+    head = [{"Conv": {"from_idx": 1, "num_of_repeats": 1, "args": [32, 1]}}]
+    layers, save = builder.parse_model({"model": {"backbone": stages, "head": head}}, 3)
+
+    assert loads == [3]
+    assert save == [1]
+    layers.eval()
+    with torch.no_grad():
+        p3 = layers[0](torch.zeros(1, 3, 64, 64))
+        p4 = layers[1](p3)
+        p5 = layers[2](p4)
+        assert [tuple(t.shape[1:]) for t in (p3, p4, p5)] == [(80, 8, 8), (160, 4, 4), (256, 2, 2)]
+        assert layers[3](p4).shape == (1, 32, 4, 4)
+
+
+def test_mobilenet_conv_small_training_preset(monkeypatch):
+    create_model = timm.create_model
+    calls = []
+
+    def create_offline(name, *, pretrained, in_chans):
+        calls.append((name, pretrained, in_chans))
+        return create_model(name, pretrained=False, in_chans=in_chans)
+
+    monkeypatch.setattr(timm, "create_model", create_offline)
+    model = build_model(load_config("train_configs/mobilenetv4_conv_small_coco.json")).train()
+    outputs = model(torch.zeros(2, 3, 64, 64))
+    assert calls == [("mobilenetv4_conv_small.e2400_r224_in1k", True, 3)]
+    assert [tuple(t.shape) for t in outputs] == [(2, 144, 8, 8), (2, 144, 4, 4), (2, 144, 2, 2)]

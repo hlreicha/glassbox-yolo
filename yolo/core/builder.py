@@ -12,6 +12,10 @@ from .modules import (
     Conv,
     Detect,
     SPPF,
+    MobileNetv4Stage1,
+    MobileNetv4Stage2,
+    MobileNetv4Stage3,
+    load_mobilenetv4_backbone,
 )
 from .utils import make_divisible
 
@@ -23,6 +27,10 @@ MODULE_REGISTRY = {
     "C2PSA": C2PSA,
     "Concat": Concat,
     "Detect": Detect,
+    "load_mobilenetv4_backbone": load_mobilenetv4_backbone,
+    "MobileNetv4Stage1": MobileNetv4Stage1,
+    "MobileNetv4Stage2": MobileNetv4Stage2,
+    "MobileNetv4Stage3": MobileNetv4Stage3,
 }
 
 
@@ -109,7 +117,7 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
     module_defs = model_config.get("backbone", []) + model_config.get("head", []) + model_config.get("aux", [])
     if not module_defs:
         raise ValueError("Model configuration missing backbone/head definitions")
-
+    mobilenet_backbone = None
     for i, module_dict in enumerate(module_defs):
         module_name = list(module_dict.keys())[0]
         from_idx = module_dict[module_name]['from_idx']
@@ -124,6 +132,7 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
         num_of_repeats = round_repeats(int(num_of_repeats), depth_multiple)
 
         out_channels: int | None = None
+        module: nn.Module | None = None
 
         if module_cls in {Conv, SPPF, C3k, C3k2, C2PSA}:
             in_channels = get_channel(f[0], channels)
@@ -133,6 +142,14 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
                 args.insert(2, num_of_repeats)
                 num_of_repeats = 1
             out_channels = out
+        elif module_cls in {MobileNetv4Stage1, MobileNetv4Stage2, MobileNetv4Stage3}:
+            if num_of_repeats != 1:
+                raise ValueError(f"{module_name} must be used with one repeat")
+            if i == 0:
+                in_channels = get_channel(f[0], channels)
+                mobilenet_backbone = load_mobilenetv4_backbone(in_channels, *args)
+            module, out_channels = module_cls(mobilenet_backbone, *args)
+
         elif module_cls is Concat:
             out_channels = sum(get_channel(x, channels) for x in f)
         elif module_cls is Detect:
@@ -150,10 +167,11 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
             else:
                 out_channels = in_channels
 
-        if num_of_repeats > 1 and module_cls not in {Concat, Detect}:
-            module = nn.Sequential(*(module_cls(*args) for _ in range(num_of_repeats)))
-        else:
-            module = module_cls(*args)
+        if module is None:
+            if num_of_repeats > 1 and module_cls not in {Concat, Detect}:
+                module = nn.Sequential(*(module_cls(*args) for _ in range(num_of_repeats)))
+            else:
+                module = module_cls(*args)
 
         module.i = i 
         module.f = from_idx  
