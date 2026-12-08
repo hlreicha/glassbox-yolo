@@ -90,7 +90,11 @@ def test_mobilenet_stages_share_one_backbone_and_preserve_routing(monkeypatch):
         assert layers[3](p4).shape == (1, 32, 4, 4)
 
 
-def test_mobilenet_conv_small_training_preset(monkeypatch):
+@pytest.mark.parametrize(("variant", "weights"), [
+    ("conv_small", "mobilenetv4_conv_small.e2400_r224_in1k"),
+    ("conv_medium", "mobilenetv4_conv_medium.e500_r224_in1k"),
+])
+def test_mobilenet_conv_training_preset(monkeypatch, variant, weights):
     create_model = timm.create_model
     calls = []
 
@@ -99,7 +103,7 @@ def test_mobilenet_conv_small_training_preset(monkeypatch):
         return create_model(name, pretrained=False, in_chans=in_chans)
 
     monkeypatch.setattr(timm, "create_model", create_offline)
-    model = build_model(load_config("train_configs/mobilenetv4_conv_small_coco.json")).train()
+    model = build_model(load_config(f"train_configs/mobilenetv4_{variant}_coco.json")).train()
     outputs = model(torch.zeros(2, 3, 64, 64))
-    assert calls == [("mobilenetv4_conv_small.e2400_r224_in1k", True, 3)]
+    assert calls == [(weights, True, 3)]
     assert [tuple(t.shape) for t in outputs] == [(2, 144, 8, 8), (2, 144, 4, 4), (2, 144, 2, 2)]

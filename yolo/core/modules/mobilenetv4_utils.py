@@ -5,6 +5,7 @@ import timm
 _VARIANTS = {
     "hybrid": ("mobilenetv4_hybrid_medium.e500_r224_in1k", (80, 160, 256)),
     "small": ("mobilenetv4_conv_small.e2400_r224_in1k", (64, 96, 128)),
+    "conv_medium": ("mobilenetv4_conv_medium.e500_r224_in1k", (80, 160, 256)),
 }
 
 

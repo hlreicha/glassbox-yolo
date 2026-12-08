@@ -72,6 +72,9 @@ use the [MobileNetV4-Conv-Small training config](./train_configs/mobilenetv4_con
 python -m yolo.train --config train_configs/mobilenetv4_conv_small_coco.json
 ```
 
+The [Conv-Medium COCO preset](./train_configs/mobilenetv4_conv_medium_coco.json)
+uses the stock ImageNet-pretrained convolution-only backbone with the same YOLO11n neck and head.
+
 CLI overrides:
 
 ```bash
