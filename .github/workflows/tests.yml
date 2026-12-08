@@ -5,23 +5,44 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        python-version: ['3.10', '3.11', '3.12', '3.13']
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install CPU PyTorch
-        run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-      - name: Install package
-        run: pip install -e ".[test]"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install ${{ matrix.python-version }}
+      - run: uv venv --python ${{ matrix.python-version }}
+      - name: Install CPU PyTorch and project
+        run: |
+          uv pip install 'torch>=2.6,<3' 'torchvision>=0.21,<1' --index-url https://download.pytorch.org/whl/cpu
+          uv pip install -e '.[test,export]'
       - name: Run tests
-        run: pytest -q
+        run: uv run --no-sync pytest -q
+      - name: Verify installed CLI
+        run: |
+          uv run --no-sync glassbox-yolo --help
+          uv run --no-sync yolo-train --help
+          uv run --no-sync yolo-val --help
+          uv run --no-sync yolo-predict --help
+          uv run --no-sync yolo-export --help
+      - name: Build distribution
+        if: matrix.python-version == '3.13'
+        run: uv build
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.13
+      - run: uvx --python 3.13 pre-commit run --all-files --show-diff-on-failure

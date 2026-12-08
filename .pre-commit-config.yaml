@@ -1,0 +1,39 @@
+# Repository-local checks; no monorepo or Docker-specific dependencies.
+fail_fast: false
+exclude: '(^|/)(\.git|\.idea|\.venv|\.ruff_cache|\.pytest_cache|__pycache__|build|dist|runs|trained_models|yolo_orig|clones|[^/]+\.egg-info)(/|$)|\.(pt|pth|onnx|cache|safetensors)$'
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-symlinks
+      - id: destroyed-symlinks
+      - id: detect-private-key
+      - id: debug-statements
+      - id: name-tests-test
+        args: [--pytest-test-first]
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-added-large-files
+        args: [--maxkb=500]
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.0
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+        files: '^(src/glassbox_yolo/|tests/|train\.py$)'
+      - id: ruff-format
+        files: '^(src/glassbox_yolo/|tests/|train\.py$)'
+  - repo: https://github.com/abravalheri/validate-pyproject
+    rev: '0.26'
+    hooks:
+      - id: validate-pyproject
+        files: '^pyproject\.toml$'
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks

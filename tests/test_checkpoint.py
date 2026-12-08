@@ -4,15 +4,15 @@ import types
 
 import torch
 
-from yolo import config as current_config
-from yolo.core.model import SimplifiedDetectionModel
-from yolo.core.utils import load_checkpoint_file, yaml_load
-from yolo.engine.checkpoint import load_model_from_checkpoint
+from glassbox_yolo import config as current_config
+from glassbox_yolo.core.model import SimplifiedDetectionModel
+from glassbox_yolo.core.utils import load_checkpoint_file, yaml_load
+from glassbox_yolo.engine.checkpoint import load_model_from_checkpoint
 
 from .conftest import MODEL_YAML
 
 
-def test_loads_checkpoint_pickled_under_old_package_name(tmp_path, tiny_config, monkeypatch):
+def test_loads_checkpoint_pickled_under_old_package_name(tmp_path, tiny_config, monkeypatch) -> None:
     legacy = types.ModuleType("simplified_yolo")
     legacy.__path__ = []
     legacy.config = current_config
@@ -29,7 +29,7 @@ def test_loads_checkpoint_pickled_under_old_package_name(tmp_path, tiny_config, 
     assert ckpt["config"].imgsz == 64
 
 
-def test_load_model_from_checkpoint(tiny_checkpoint):
+def test_load_model_from_checkpoint(tiny_checkpoint) -> None:
     loaded = load_model_from_checkpoint(tiny_checkpoint, device="cpu")
     assert loaded.scale == "n"
     assert loaded.names == {0: "red", 1: "blue"}
@@ -37,7 +37,7 @@ def test_load_model_from_checkpoint(tiny_checkpoint):
     assert not loaded.model.training
 
 
-def test_scale_is_inferred_when_yaml_default_does_not_fit(tmp_path, tiny_config):
+def test_scale_is_inferred_when_yaml_default_does_not_fit(tmp_path, tiny_config) -> None:
     cfg = copy.deepcopy(yaml_load(MODEL_YAML))
     cfg["scale"] = "s"
     model = SimplifiedDetectionModel(cfg, number_of_classes=2)
