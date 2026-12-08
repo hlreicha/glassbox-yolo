@@ -6,7 +6,7 @@ import typer
 
 from .core.logger import configure_logging
 from .data.dataset import create_dataloaders
-from .engine.checkpoint import load_model_from_checkpoint
+from .engine.checkpoint import LoadedModel, load_model_from_checkpoint
 from .engine.trainer import Trainer
 
 
@@ -25,6 +25,19 @@ def validate(
     Uses the same loss, NMS and mAP code as validation during training.
     """
     loaded = load_model_from_checkpoint(weights, device=device, use_ema=use_ema)
+    return validate_loaded_model(loaded, data, batch, imgsz, device, workers, per_class)
+
+
+def validate_loaded_model(
+    loaded: LoadedModel,
+    data: str | Path | None = None,
+    batch: int = 32,
+    imgsz: int | None = None,
+    device: str = "auto",
+    workers: int = 4,
+    per_class: bool = False,
+) -> dict[str, float]:
+    """Evaluate an already loaded detector without downloading it again."""
     overrides = {"device": device, "batch_size": batch, "workers": workers, "do_ema": False, "save": False}
     if data:
         overrides["data"] = str(data)

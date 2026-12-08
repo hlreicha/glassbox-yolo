@@ -4,9 +4,9 @@ from typing import Annotated, Dict, List
 import cv2
 import typer
 
+from .api import GlassboxYOLO, InferenceConfig
 from .core.logger import configure_logging, log_info, log_warning
-from .engine.checkpoint import load_model_from_checkpoint
-from .engine.predictor import Predictor, draw_detections
+from .engine.predictor import draw_detections
 
 IMG_FORMATS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
@@ -41,8 +41,9 @@ def predict(
 
     Returns a mapping of image filename to number of detections.
     """
-    loaded = load_model_from_checkpoint(weights, device=device, use_ema=use_ema)
-    predictor = Predictor(loaded.model, imgsz=imgsz or int(loaded.config.imgsz), conf=conf, iou=iou, max_det=max_det)
+    detector = GlassboxYOLO.from_pretrained(weights, device=device, use_ema=use_ema)
+    predictor = detector.create_predictor(InferenceConfig(imgsz=imgsz, conf=conf, iou=iou, max_det=max_det))
+    names = detector.names
 
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -53,7 +54,7 @@ def predict(
             log_warning("Skipping unreadable image %s", path)
             continue
         detections = predictor(image)
-        if not cv2.imwrite(str(output / path.name), draw_detections(image, detections, loaded.names)):
+        if not cv2.imwrite(str(output / path.name), draw_detections(image, detections, names)):
             raise OSError(f"Could not write prediction image to {output / path.name}")
         if save_txt:
             h, w = image.shape[:2]
@@ -65,7 +66,7 @@ def predict(
         counts[path.name] = len(detections)
         summary: Dict[str, int] = {}
         for cls in detections[:, 5].astype(int):
-            summary[loaded.names[cls]] = summary.get(loaded.names[cls], 0) + 1
+            summary[names[cls]] = summary.get(names[cls], 0) + 1
         log_info("%s: %s", path.name, ", ".join(f"{n} x{k}" for n, k in summary.items()) or "no detections")
     log_info("Results saved to %s", output)
     return counts

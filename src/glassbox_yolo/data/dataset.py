@@ -1,5 +1,7 @@
+import hashlib
 import json
 import math
+import random
 import tempfile
 from collections import deque
 from copy import deepcopy
@@ -30,6 +32,90 @@ class DatasetSplit:
     class_names: Dict[int, str]
 
 
+CACHE_SCHEMA_VERSION = 2
+
+
+def discover_dataset_files(image_dir: Path, root: Path | None) -> tuple[list[tuple[Path, Path]], str]:
+    """Resolve the image/annotation pairs for a directory or image list."""
+    image_formats = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+    if image_dir.is_file() and image_dir.suffix.lower() == ".txt":
+        if root is None:
+            root = image_dir.parent
+        with image_dir.open() as f:
+            lines = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
+        image_files: List[Path] = []
+        for ln in lines:
+            p = Path(ln)
+            if not p.is_absolute():
+                p = (root / ln).resolve()
+            if p.suffix.lower() in image_formats:
+                image_files.append(p)
+        if not image_files:
+            raise ValueError(f"No image paths found in list file: {image_dir}")
+        sep = "/"
+
+        def label_for(img_path: Path) -> Path:
+            s = str(img_path).replace("\\", "/")
+            token = f"{sep}images{sep}"
+            idx = s.rfind(token)
+            if idx >= 0:
+                s = s[:idx] + f"{sep}labels{sep}" + s[idx + len(token) :]
+            return Path(s).with_suffix(".txt")
+
+        split_name = image_dir.stem
+    elif image_dir.is_dir():
+        labels_dir_candidates = []
+        split_name = image_dir.name
+        parent = image_dir.parent
+        grandparent = parent.parent if parent else None
+
+        labels_dir_candidates.append(parent / "labels" / split_name)
+        if grandparent:
+            labels_dir_candidates.append(grandparent / "labels" / split_name)
+        labels_dir_candidates.append(parent / "labels")
+        if grandparent:
+            labels_dir_candidates.append(grandparent / "labels")
+
+        labels_dir = next(
+            (path for path in labels_dir_candidates if path and path.exists() and path.is_dir()),
+            None,
+        )
+
+        if labels_dir is None:
+            raise FileNotFoundError(
+                f"Labels directory not found for split '{split_name}'."
+                f" Checked: {', '.join(str(c) for c in labels_dir_candidates)}"
+            )
+
+        image_files = [f for f in sorted(image_dir.iterdir()) if f.suffix.lower() in image_formats]
+
+        def label_for(img_path: Path, _ld=labels_dir) -> Path:
+            return _ld / f"{img_path.stem}.txt"
+    else:
+        raise FileNotFoundError(f"Image path not found or unsupported: {image_dir}")
+
+    if not image_files:
+        raise ValueError(f"No images found in {image_dir}")
+    return [(image, label_for(image)) for image in image_files], split_name
+
+
+def dataset_fingerprint(data: dict, pairs: list[tuple[Path, Path]], split: str | None) -> str:
+    """Hash dataset configuration, annotation contents and image metadata."""
+    digest = hashlib.sha256(json.dumps([data, split], sort_keys=True, default=str).encode())
+    for image, label in pairs:
+        for path in (image, label):
+            digest.update(str(path).encode())
+            try:
+                stat = path.stat()
+                digest.update(f":{stat.st_size}:{stat.st_mtime_ns}:{stat.st_ctime_ns}".encode())
+                if path == label:
+                    digest.update(path.read_bytes())
+            except FileNotFoundError:
+                digest.update(b":missing")
+    return digest.hexdigest()
+
+
 def load_data_split(data_yaml: Path, split: str) -> tuple[dict, int]:
     """Load dataset split from YAML file (YOLO format)."""
 
@@ -50,11 +136,13 @@ def load_data_split(data_yaml: Path, split: str) -> tuple[dict, int]:
     if not image_dir.is_absolute():
         image_dir = (root / image_dir).resolve()
     cache_path = image_dir.parent / f"simplified_labels_{image_dir.stem}_{split}.cache.json"
-    if cache_path.exists() and cache_path.stat().st_mtime_ns >= max(
-        data_yaml.stat().st_mtime_ns, image_dir.stat().st_mtime_ns
-    ):
+    pairs, _ = discover_dataset_files(image_dir, root)
+    fingerprint = dataset_fingerprint(data_dict, pairs, split)
+    if cache_path.exists():
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if cached.get("schema_version") != CACHE_SCHEMA_VERSION or cached.get("fingerprint") != fingerprint:
+                return verify_data(data_dict, image_dir, cache_path, split=split, root=root)
             for item in cached["labels"]:
                 item["cls"] = np.asarray(item["cls"], dtype=np.float32).reshape(-1, 1)
                 item["bboxes"] = np.asarray(item["bboxes"], dtype=np.float32).reshape(-1, 4)
@@ -107,66 +195,8 @@ def verify_data(
         names = data_dict.get("names")
         num_classes = len(names) if isinstance(names, (dict, list, tuple)) else 0
     num_classes = int(num_classes)
-    IMG_FORMATS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
-
-    if image_dir.is_file() and image_dir.suffix.lower() == ".txt":
-        if root is None:
-            root = image_dir.parent
-        with image_dir.open() as f:
-            lines = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
-        image_files: List[Path] = []
-        for ln in lines:
-            p = Path(ln)
-            if not p.is_absolute():
-                p = (root / ln).resolve()
-            if p.suffix.lower() in IMG_FORMATS:
-                image_files.append(p)
-        if not image_files:
-            raise ValueError(f"No image paths found in list file: {image_dir}")
-        sep = "/"
-
-        def label_for(img_path: Path) -> Path:
-            s = str(img_path).replace("\\", "/")
-            token = f"{sep}images{sep}"
-            idx = s.rfind(token)
-            if idx >= 0:
-                s = s[:idx] + f"{sep}labels{sep}" + s[idx + len(token) :]
-            return Path(s).with_suffix(".txt")
-
-        split_name = image_dir.stem
-    elif image_dir.is_dir():
-        labels_dir_candidates = []
-        split_name = image_dir.name
-        parent = image_dir.parent
-        grandparent = parent.parent if parent else None
-
-        labels_dir_candidates.append(parent / "labels" / split_name)
-        if grandparent:
-            labels_dir_candidates.append(grandparent / "labels" / split_name)
-        labels_dir_candidates.append(parent / "labels")
-        if grandparent:
-            labels_dir_candidates.append(grandparent / "labels")
-
-        labels_dir = next(
-            (path for path in labels_dir_candidates if path and path.exists() and path.is_dir()),
-            None,
-        )
-
-        if labels_dir is None:
-            raise FileNotFoundError(
-                f"Labels directory not found for split '{split_name}'."
-                f" Checked: {', '.join(str(c) for c in labels_dir_candidates)}"
-            )
-
-        image_files = [f for f in sorted(image_dir.iterdir()) if f.suffix.lower() in IMG_FORMATS]
-
-        def label_for(img_path: Path, _ld=labels_dir) -> Path:
-            return _ld / f"{img_path.stem}.txt"
-    else:
-        raise FileNotFoundError(f"Image path not found or unsupported: {image_dir}")
-
-    if not image_files:
-        raise ValueError(f"No images found in {image_dir}")
+    pairs, split_name = discover_dataset_files(image_dir, root)
+    fingerprint = dataset_fingerprint(data_dict, pairs, split)
 
     # Initialize counters
     corrupt_count = 0
@@ -177,9 +207,7 @@ def verify_data(
 
     class_index_seen_dict = {}
     # Process each image
-    for img_path in tqdm.tqdm(image_files, desc="Scanning"):
-        label_path = label_for(img_path)
-
+    for img_path, label_path in tqdm.tqdm(pairs, desc="Scanning"):
         try:
             # Verify image.
             with Image.open(img_path) as img:
@@ -261,24 +289,29 @@ def verify_data(
         except Exception:
             corrupt_count += 1
             continue
-    if not class_index_seen_dict:
+    if not class_index_seen_dict and not num_classes:
         raise ValueError(f"No labeled images found in split '{split_name}'. Cannot determine number of classes.")
-    num_classes_seen = max(class_index_seen_dict.keys()) + 1
+    num_classes_seen = num_classes or (max(class_index_seen_dict) + 1)
+    if not data["labels"]:
+        raise ValueError(f"No valid images found in split {split_name!r}")
     cache_data = {
+        "schema_version": CACHE_SCHEMA_VERSION,
+        "fingerprint": fingerprint,
         "labels": data["labels"],
         "nc": num_classes_seen,
         "results": {
             "valid": valid_count,
             "background": background_count,
             "corrupt": corrupt_count,
-            "total": len(image_files),
+            "total": len(pairs),
         },
         "names": data_dict.get("names"),
         "split": split,
     }
 
     # Save to disk
-    write_label_cache(cache_path, cache_data)
+    if fingerprint == dataset_fingerprint(data_dict, pairs, split):
+        write_label_cache(cache_path, cache_data)
 
     return cache_data, num_classes_seen
 
@@ -514,7 +547,10 @@ def collate_fn(batch: List[Dict[str, torch.Tensor]]) -> Dict[str, torch.Tensor]:
 
 
 def initialize_worker(_worker_id: int) -> None:
-    """Limit OpenCV threads inside each spawned DataLoader worker."""
+    """Seed augmentation RNGs and limit OpenCV worker threads."""
+    seed = torch.initial_seed() % 2**32
+    random.seed(seed)
+    np.random.seed(seed)
     cv2.setNumThreads(0)
 
 

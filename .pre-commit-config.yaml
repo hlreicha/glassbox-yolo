@@ -1,4 +1,4 @@
-# Repository-local checks; no monorepo or Docker-specific dependencies.
+# Repository-local quality and security checks.
 fail_fast: false
 exclude: '(^|/)(\.git|\.idea|\.venv|\.ruff_cache|\.pytest_cache|__pycache__|build|dist|runs|trained_models|yolo_orig|clones|[^/]+\.egg-info)(/|$)|\.(pt|pth|onnx|cache|safetensors)$'
 repos:
@@ -25,9 +25,9 @@ repos:
     hooks:
       - id: ruff-check
         args: [--fix]
-        files: '^(src/glassbox_yolo/|tests/|train\.py$)'
+        files: '^(src/glassbox_yolo/|tests/|examples/|scripts/|train\.py$)'
       - id: ruff-format
-        files: '^(src/glassbox_yolo/|tests/|train\.py$)'
+        files: '^(src/glassbox_yolo/|tests/|examples/|scripts/|train\.py$)'
   - repo: https://github.com/abravalheri/validate-pyproject
     rev: '0.26'
     hooks:

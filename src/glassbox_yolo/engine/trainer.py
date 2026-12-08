@@ -1,9 +1,9 @@
-import contextlib
 import csv
 import gc
 import json
 import math
 import random
+import tempfile
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
@@ -18,10 +18,12 @@ from ..config import SimplifiedConfig
 from ..core.logger import log_info
 from ..core.utils import load_checkpoint_file
 from ..data.dataset import create_dataloaders
+from .checkpoint import resolve_resume_checkpoint
 from .export import export_onnx as _export_onnx
 from .loss import DetectionLoss
 from .metrics import mean_avg_precision_metric
 from .postprocess import decode_bboxes, nms
+from .random_state import capture_rng_state, restore_rng_state, seed_everything
 from .utils import EarlyStopping, EMAModel
 
 
@@ -53,17 +55,18 @@ class Trainer:
         self.device = self._resolve_device(config.device)
         self.model.to(self.device)
 
+        loss_config = config.loss_config
         self.loss_fn = DetectionLoss(
             model=model,
             img_size=(config.imgsz, config.imgsz),
             number_of_classes=getattr(model, "nc", config.extra.get("nc", 80)),
-            reg_max=config.extra.get("reg_max", 16),
-            strides=torch.tensor(config.extra.get("strides", [8, 16, 32]), device=self.device),
-            box_gain=config.extra.get("box_gain", 0.05),
-            cls_gain=config.extra.get("cls_gain", 0.5),
-            dfl_gain=config.extra.get("dfl_gain", 1.0),
-            topk=config.extra.get("topk", 10),
-            expand_small_boxes=config.extra.get("expand_small_boxes", False),
+            reg_max=loss_config.reg_max,
+            strides=torch.tensor(loss_config.strides, device=self.device),
+            box_gain=loss_config.box_gain,
+            cls_gain=loss_config.cls_gain,
+            dfl_gain=loss_config.dfl_gain,
+            topk=loss_config.topk,
+            expand_small_boxes=loss_config.expand_small_boxes,
         )
 
         self.ema = EMAModel(self.model, do_ema=config.do_ema, alpha=config.ema_decay, tau=config.ema_tau)
@@ -167,9 +170,84 @@ class Trainer:
         # Persistent workers hold a stale pickled dataset, so force new workers.
         self.train_loader._iterator = None
 
+    def _resume_training(self) -> int:
+        """Restore an explicitly requested checkpoint or fail before training."""
+        path = resolve_resume_checkpoint(self.config)
+        if path is None:
+            return 0
+        start_epoch = self.load_checkpoint(str(path), resume=True)
+        if start_epoch >= self.config.epochs:
+            raise ValueError(f"Checkpoint already completed {start_epoch} epochs; increase epochs to resume.")
+        best = path.with_name("best.pt")
+        self.best_model_path = best if best.is_file() else None
+        log_info("Resumed %s at epoch %d", path, start_epoch)
+        return start_epoch
+
+    def _train_epoch(self, epoch: int, num_batches: int, num_warmups: int) -> torch.Tensor | None:
+        """Run training batches for one epoch and update EMA metadata."""
+        running_loss = None
+        self.model.train()
+        self.optimizer.zero_grad(set_to_none=True)
+        last_optimized_step = epoch * num_batches - 1
+        accum = self.accumulate
+        pbar = tqdm(
+            enumerate(self.train_loader),
+            total=num_batches,
+            desc=f"Epoch {epoch + 1}/{self.config.epochs}",
+            unit="batch",
+        )
+        for step, batch in pbar:
+            if self.config.multi_scale:
+                batch = self._multiscale_image_size(batch)
+            images = batch["images"].to(self.device, non_blocking=True)
+            targets = batch["targets"].to(self.device, non_blocking=True)
+            # Keep loss's img_size in sync with the actual input H/W (matters when multi_scale changes it).
+            self.loss_fn.img_size = torch.tensor(images.shape[2:], dtype=torch.float, device=self.device)
+
+            num_iterations = step + num_batches * epoch
+            if num_iterations <= num_warmups:
+                progress = min(num_iterations / num_warmups, 1)
+                accum = max(round(1 + progress * (self.accumulate - 1)), 1)
+
+                for opt_index, opt_value in enumerate(self.optimizer.param_groups):
+                    initial_warmup_lr = self.config.warmup_bias_lr if opt_index == 0 else 0.0
+                    initial_lr = opt_value["initial_lr"] * self.lf(epoch)
+                    opt_value["lr"] = initial_warmup_lr + progress * (initial_lr - initial_warmup_lr)
+
+                    if "momentum" in opt_value:
+                        opt_value["momentum"] = self.config.warmup_momentum + progress * (
+                            self.config.momentum - self.config.warmup_momentum
+                        )
+
+            with torch.amp.autocast(self.device.type, enabled=self.device.type == "cuda"):
+                outputs = self.model(images)
+                loss, loss_items = self.loss_fn(outputs, targets)
+
+            self._scaler.scale(loss).backward()
+            should_step = num_iterations - last_optimized_step >= accum or step == num_batches - 1
+            if should_step:
+                last_optimized_step = num_iterations
+                self._scaler.unscale_(self.optimizer)
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=10.0)
+                self._scaler.step(self.optimizer)
+                self._scaler.update()
+                self.optimizer.zero_grad(set_to_none=True)
+                self.ema.update(self.model)
+
+            running_loss = (running_loss * step + loss_items) / (step + 1) if running_loss is not None else loss_items
+            pbar.set_postfix(
+                loss=f"{float(running_loss.sum()):.4f}",
+                lr=f"{self.optimizer.param_groups[0]['lr']:.2e}",
+            )
+
+        self.ema.update_attribute(self.model, include=["yaml", "nc", "args", "names", "stride", "class_weights"])
+
+        return running_loss
+
     def fit(self) -> Dict[str, float | int | str]:
         """Train the detector, persist checkpoints, and return run metrics."""
-        torch.manual_seed(self.config.seed or 0)
+        resolve_resume_checkpoint(self.config)
+        seed_everything(self.config.seed or 0)
         self._set_up_training()
         num_batches = len(self.train_loader)
         num_warmups = max(round(self.config.warmup_epochs * num_batches), 100) if self.config.warmup_epochs > 0 else -1
@@ -178,23 +256,8 @@ class Trainer:
         self._scaler = scaler
         stop_early = False
 
-        # --- Resume support ---
-        start_epoch = 0
-        resume_cfg = getattr(self.config, "resume", False)
-        resume_path: Optional[Path] = None
-        if resume_cfg:
-            if isinstance(resume_cfg, (str, Path)):
-                resume_path = Path(resume_cfg)
-            elif self.weights_dir is not None:
-                candidate = self.weights_dir / "last.pt"
-                if candidate.exists():
-                    resume_path = candidate
-            if resume_path is None or not resume_path.exists():
-                log_info("Resume requested but no checkpoint found (resume=%s). Starting fresh.", resume_cfg)
-            else:
-                log_info("Resuming training from %s", resume_path)
-                start_epoch = self.load_checkpoint(str(resume_path), resume=True)
-                log_info("Resumed at epoch %d (best_metrics=%s)", start_epoch, self.best_metrics)
+        start_epoch = self._resume_training()
+        epochs_trained = start_epoch
 
         for epoch in range(start_epoch, self.config.epochs):
             close_mosaic = self.config.close_mosaic or 0
@@ -202,66 +265,8 @@ class Trainer:
                 log_info("Closing mosaic augmentation for the last %d epochs.", close_mosaic)
                 self._close_mosaic()
 
-            running_loss = None
-            self.model.train()
-            self.optimizer.zero_grad(set_to_none=True)
-            last_optimized_step = epoch * num_batches - 1
-            accum = self.accumulate
-            pbar = tqdm(
-                enumerate(self.train_loader),
-                total=num_batches,
-                desc=f"Epoch {epoch + 1}/{self.config.epochs}",
-                unit="batch",
-            )
-            for step, batch in pbar:
-                if self.config.multi_scale:
-                    batch = self._multiscale_image_size(batch)
-                images = batch["images"].to(self.device, non_blocking=True)
-                targets = batch["targets"].to(self.device, non_blocking=True)
-                # Keep loss's img_size in sync with the actual input H/W (matters when multi_scale changes it).
-                self.loss_fn.img_size = torch.tensor(images.shape[2:], dtype=torch.float, device=self.device)
-
-                num_iterations = step + num_batches * epoch
-                if num_iterations <= num_warmups:
-                    progress = min(num_iterations / num_warmups, 1)
-                    accum = max(round(1 + progress * (self.accumulate - 1)), 1)
-
-                    for opt_index, opt_value in enumerate(self.optimizer.param_groups):
-                        initial_warmup_lr = self.config.warmup_bias_lr if opt_index == 0 else 0.0
-                        initial_lr = opt_value["initial_lr"] * self.lf(epoch)
-                        opt_value["lr"] = initial_warmup_lr + progress * (initial_lr - initial_warmup_lr)
-
-                        if "momentum" in opt_value:
-                            opt_value["momentum"] = self.config.warmup_momentum + progress * (
-                                self.config.momentum - self.config.warmup_momentum
-                            )
-
-                with torch.amp.autocast(self.device.type, enabled=self.device.type == "cuda"):
-                    outputs = self.model(images)
-                    loss, loss_items = self.loss_fn(outputs, targets)
-
-                scaler.scale(loss).backward()
-                should_step = num_iterations - last_optimized_step >= accum or step == num_batches - 1
-                if should_step:
-                    last_optimized_step = num_iterations
-                    scaler.unscale_(self.optimizer)
-                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=10.0)
-                    scaler.step(self.optimizer)
-                    scaler.update()
-                    self.optimizer.zero_grad(set_to_none=True)
-                    self.ema.update(self.model)
-
-                running_loss = (
-                    (running_loss * step + loss_items) / (step + 1) if running_loss is not None else loss_items
-                )
-                pbar.set_postfix(
-                    loss=f"{float(running_loss.sum()):.4f}",
-                    lr=f"{self.optimizer.param_groups[0]['lr']:.2e}",
-                )
-
-            self.ema.update_attribute(self.model, include=["yaml", "nc", "args", "names", "stride", "class_weights"])
-
-            avg_train_loss = running_loss  # running_loss / max(1, len(self.train_loader))
+            avg_train_loss = self._train_epoch(epoch, num_batches, num_warmups)
+            epochs_trained = epoch + 1
 
             if self.config.validate and self.val_loader is not None and epoch >= self.config.warmup_epochs:
                 fitness, val_metrics = self.validate(self.config, self.val_loader)
@@ -351,7 +356,7 @@ class Trainer:
         if self.save_dir is not None:
             try:
                 summary = {
-                    "epochs_trained": int(self.best_metrics.get("epoch", self.config.epochs)),
+                    "epochs_trained": epochs_trained,
                     "best": {
                         k: (float(v) if isinstance(v, (int, float)) else v)
                         for k, v in self.best_metrics.items()
@@ -366,13 +371,14 @@ class Trainer:
                 log_info("Could not write summary.json: %s", exc)
 
         result: Dict[str, float | int | str] = {
-            "epochs": self.config.epochs,
+            "epochs": epochs_trained,
             "train_loss": self.best_metrics.get("train_loss", 0.0),
         }
-        if "val_loss" in self.best_metrics:
-            result["val_loss"] = self.best_metrics["val_loss"]
+        result.update({key: value for key, value in self.best_metrics.items() if key not in {"epoch", "train_loss"}})
         if self.best_model_path is not None:
             result["best_model"] = str(self.best_model_path)
+        if self.last_model_path is not None:
+            result["last_model"] = str(self.last_model_path)
         return result
 
     def validate(self, config: SimplifiedConfig | None = None, val_loader=None) -> Tuple[float, Dict[str, float]]:
@@ -614,10 +620,14 @@ class Trainer:
     def _is_improved(self, metrics: Dict[str, float]) -> bool:
         if not self.best_metrics:
             return True
-        # Higher fitness is better; fall back to val_loss (lower is better) during warmup.
-        if "fitness" in metrics and "fitness" in self.best_metrics:
-            return metrics["fitness"] > self.best_metrics["fitness"]
-        return metrics.get("val_loss", math.inf) < self.best_metrics.get("val_loss", math.inf)
+        # Prefer validated checkpoints over unvalidated warmup epochs.
+        if "fitness" in metrics:
+            return "fitness" not in self.best_metrics or metrics["fitness"] > self.best_metrics["fitness"]
+        if "fitness" in self.best_metrics:
+            return False
+        if "val_loss" in metrics:
+            return metrics["val_loss"] < self.best_metrics.get("val_loss", math.inf)
+        return metrics.get("train_loss", math.inf) < self.best_metrics.get("train_loss", math.inf)
 
     def _save_checkpoint(self, epoch: int, filename: str = "best.pt") -> Path:
         if self.weights_dir is None:
@@ -657,19 +667,38 @@ class Trainer:
         if getattr(self, "_scaler", None) is not None:
             payload["scaler"] = self._scaler.state_dict()
         payload["best_metrics"] = self.best_metrics
-        payload["torch_rng"] = torch.get_rng_state()
-        if torch.cuda.is_available():
-            payload["cuda_rng"] = torch.cuda.get_rng_state_all()
-        torch.save(payload, checkpoint_path)
+        payload.update(capture_rng_state())
+        if getattr(self, "early_stopping", None) is not None:
+            payload["early_stopping"] = {
+                key: getattr(self.early_stopping, key)
+                for key in ("best_score", "best_epoch", "counter", "potential_stop")
+            }
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=weights_dir, suffix=".pt", delete=False) as handle:
+                temporary = Path(handle.name)
+            torch.save(payload, temporary)
+            temporary.replace(checkpoint_path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
         log_info("Saved checkpoint to %s", checkpoint_path)
         return checkpoint_path
 
     def load_checkpoint(self, checkpoint_path: str, resume: bool = False) -> int:
+        """Restore model weights and, for resume, optimizer and RNG state."""
         ckpt = load_checkpoint_file(checkpoint_path)
+        if resume:
+            missing = {"epoch", "model", "optimizer", "scheduler"} - ckpt.keys()
+            if missing:
+                raise ValueError(f"Checkpoint cannot resume training; missing fields: {sorted(missing)}")
         self.model.load_state_dict(ckpt["model"])
-        if "ema" in ckpt:
+        if self.ema.do_ema and ckpt.get("ema") is not None:
             self.ema.ema_model.load_state_dict(ckpt["ema"])
             self.ema.update_after_step = ckpt.get("ema_updates", 0)
+        elif self.ema.do_ema:
+            self.ema.ema_model.load_state_dict(ckpt["model"])
+            self.ema.update_after_step = 0
         if resume:
             if "optimizer" in ckpt and getattr(self, "optimizer", None) is not None:
                 self.optimizer.load_state_dict(ckpt["optimizer"])
@@ -679,11 +708,10 @@ class Trainer:
                 self._scaler.load_state_dict(ckpt["scaler"])
             if "best_metrics" in ckpt:
                 self.best_metrics = ckpt["best_metrics"] or {}
-            if "torch_rng" in ckpt:
-                torch.set_rng_state(ckpt["torch_rng"].cpu())
-            if "cuda_rng" in ckpt and torch.cuda.is_available():
-                with contextlib.suppress(Exception):
-                    torch.cuda.set_rng_state_all(ckpt["cuda_rng"])
+            if "early_stopping" in ckpt:
+                for key in ("best_score", "best_epoch", "counter", "potential_stop"):
+                    setattr(self.early_stopping, key, ckpt["early_stopping"][key])
+            restore_rng_state(ckpt)
         epoch = ckpt.get("epoch", 0)
         del ckpt
         gc.collect()

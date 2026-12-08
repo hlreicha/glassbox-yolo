@@ -17,6 +17,12 @@ Changes are unreleased; no new release version is implied.
 - Python 3.13 as the default development interpreter and CI coverage for the declared Python 3.10–3.13 range.
 - Regression coverage for config validation, CLI behaviour, legacy checkpoint restoration, training/checkpoint round trips, and the pretrained-weight workflow. Two optional network-dependent tests exercise real release assets.
 
+- Public `GlassboxYOLO` API for batched, file-free inference, validation, fine-tuning and ONNX export, with validated `InferenceConfig`, `TrainingResult`, and frozen/slotted detection records.
+- Explicit `WeightLoadingPolicy` and immutable `WeightLoadReport` for strict, transfer and partial loading.
+- `LossConfig` validates loss-specific settings while preserving the existing JSON `extra` field.
+- Contributor and security documentation, runnable Python examples, an isolated installed-wheel smoke test, optional ONNX parity tests, cross-platform CPU CI, coverage reporting and scheduled release-asset integration tests.
+- Dependency-update configuration and advisory type/dependency/security diagnostics.
+
 ### Changed
 
 - Consolidated project metadata and build configuration in `pyproject.toml` using Hatchling, with `uv` for development and dependency management.
@@ -30,6 +36,13 @@ Changes are unreleased; no new release version is implied.
 - The pretrained model identifier selects the correct architecture scale for older official checkpoints without embedded architecture; `use_model_config: true` remains an explicit override.
 - Local checkpoint paths continue to take precedence over model identifiers. The resume mechanism remains local-only. A freshly exported ONNX model is kept separate from the official cached artifact.
 
+- Centralized Python, NumPy and PyTorch seeding before model creation and training; workers are explicitly seeded.
+- Versioned dataset cache fingerprints include annotation contents and image metadata rather than directory timestamps alone.
+- Split epoch training and resume resolution from `Trainer.fit()`. Training checkpoints now persist RNG and early-stopping state and are saved atomically.
+- Preserved the committed `uv.lock`; CI checks its consistency, with separate CPU-backend environments for accelerator-specific tests.
+- Made the README package-first with `uv add` installation, standalone dataset and training configurations, and detailed public Python API workflows. Source-checkout and development setup remain in `CONTRIBUTING.md`.
+- Added YOLO-related PyPI keywords and more specific scientific/engineering classifiers. Retained Python 3.10–3.13 support.
+
 ### Fixed
 
 - Stale package paths and console entry points resulting from the source layout migration.
@@ -37,6 +50,12 @@ Changes are unreleased; no new release version is implied.
 - Checkpoints no longer save unused EMA weights when EMA is disabled; inference falls back to raw weights when EMA is absent.
 - DataLoader worker initialization is compatible with spawn-based multiprocessing.
 - Export rejects destinations that would overwrite the input checkpoint or an official cached release artifact.
+
+- Resume now raises for a missing checkpoint or missing training state rather than starting a fresh run. Model construction uses the resume checkpoint architecture instead of downloading initial pretrained weights again.
+- Transfer loading rejects missing/unexpected entries and non-classification shape mismatches before modifying model tensors. Strict loading also rejects classification mismatches.
+- Legacy local trainer checkpoints can recover the correct architecture scale for fine-tuning.
+- Dataset class counts respect declared class metadata, including splits with absent classes; edits, deletions and additions of annotations invalidate caches.
+- Best-checkpoint selection prefers validated fitness over warmup-only results. Removed the tensor-contiguity warning in metric interpolation.
 
 ### Security
 
@@ -47,7 +66,6 @@ Changes are unreleased; no new release version is implied.
 ### Removed
 
 - Obsolete machine-specific `requirements.txt`.
-- Monorepo-specific hooks and references to nonexistent scripts.
 - Direct print-based output in the refactored package.
 
 ### Migration notes
@@ -60,10 +78,14 @@ Changes are unreleased; no new release version is implied.
 - ONNX downloads are for use by an external runtime; the existing predict/val/train/export commands consume PyTorch checkpoints. No ONNX inference backend has been added.
 - Use string-valued `Enum` classes rather than Python 3.11-only `StrEnum` to retain Python 3.10 compatibility.
 
+- Fine-tuning with a changed class count uses the `transfer` policy by default. Set `weight_loading_policy` to `partial` only when deliberately accepting arbitrary compatible subsets from different architectures.
+- Explicit resume requests now fail if the checkpoint is missing, lacks optimizer/scheduler state, or has already reached the requested epoch count.
+- Image array inputs to the public API are BGR uint8; PIL and tensor inputs are RGB. Batch output order matches input order.
+
 ### Verification and follow-up
 
-- The CPU test suite passes on Python 3.13.5 / PyTorch 2.10.0, including mocked HTTP downloads and real synthetic checkpoint inference. The two opt-in tests of the official assets were skipped in the restricted development environment.
-- The release asset filenames and SHA-256 digests were checked against the upstream [release assets page](https://github.com/hlreicha/glassbox-yolo/releases/expanded_assets/pretrained-weights-v2). Actual asset download and deserialization must still be verified in a network-enabled environment.
-- Run `uv sync`, commit the generated `uv.lock`, run Ruff/pre-commit, execute the opt-in release smoke tests and build the distribution before merging or publishing. Dependency downloads were unavailable in the development environment, so the full hook run and wheel build were not verified.
-- CUDA, ONNX export/runtime parity and full COCO evaluation remain to be verified. The existing tensor-contiguity and multiprocessing fork warnings remain.
-- Further incremental decomposition of the trainer, complete cache invalidation, strict typing and comprehensive docstring enforcement remain follow-up work; this PR does not claim to complete them.
+- Python 3.13.5 / PyTorch 2.10.0 CPU: 52 tests passed, with 76% line coverage, including checkpoint resume, transfer policies, RNG round trip, dataset fingerprinting, and the public inference/training API. The two real-release tests, two official ONNX parity tests and optional local ONNX parity test were skipped because network downloads and ONNX dependencies were unavailable.
+- `uv lock --check --offline` passed. The installed-wheel smoke script passed against the source tree, but building an actual distribution failed because Hatchling was unavailable offline. CI defines the isolated wheel installation and metadata checks; these have not yet been executed.
+- The release page supplies upstream COCO results and ONNX specifications, but does not explicitly state a separate pretrained-weight licence. Confirm with maintainers before representing the weights as MIT-licensed.
+- Run Ruff formatting/checks, full pre-commit, static typing and advisory dependency/security diagnostics before merge. The sandbox could not install those tools. Repository-wide strict Ruff and typing enforcement, complete composed training configuration, comprehensive docstrings, and further trainer decomposition remain incremental follow-up work.
+- CUDA/mixed-precision testing, real-release numerical parity, and full COCO evaluation remain unverified. Linux fork-worker warnings remain, and exact reproducibility across worker processes, hardware or resumed augmentation buffers is not guaranteed.

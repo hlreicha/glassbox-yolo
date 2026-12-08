@@ -1,7 +1,7 @@
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict
+from typing import Any
 
 import torch
 
@@ -19,7 +19,7 @@ class LoadedModel:
 
     model: SimplifiedDetectionModel
     config: SimplifiedConfig
-    names: Dict[int, str]
+    names: dict[int, str]
     scale: str | None
     weights_key: str = "model"
 
@@ -30,7 +30,7 @@ def resolve_device(preference: str) -> torch.device:
     return torch.device(preference)
 
 
-def _matches(model: torch.nn.Module, state_dict: Dict[str, torch.Tensor]) -> bool:
+def _matches(model: torch.nn.Module, state_dict: dict[str, torch.Tensor]) -> bool:
     own = model.state_dict()
     return own.keys() == state_dict.keys() and all(own[k].shape == v.shape for k, v in state_dict.items())
 
@@ -44,8 +44,15 @@ def load_model_from_checkpoint(
     configured scale first, followed by other scales until the weights fit.
     """
     ckpt = load_checkpoint_file(resolve_weights(weights))
+    return restore_checkpoint_model(ckpt, source=str(weights), device=device, use_ema=use_ema, model_cfg=model_cfg)
+
+
+def restore_checkpoint_model(
+    ckpt: Any, *, source: str, device: str = "cpu", use_ema: bool = True, model_cfg: str | Path | None = None
+) -> LoadedModel:
+    """Reconstruct a detector from an already deserialized trainer checkpoint."""
     if not isinstance(ckpt, dict) or "config" not in ckpt:
-        raise ValueError(f"{weights} was not written by this repo's trainer (no 'config' entry)")
+        raise ValueError(f"{source} was not written by this repo's trainer (no 'config' entry)")
     config = ckpt["config"]
     key = "ema" if use_ema and ckpt.get("ema") is not None else "model"
     state_dict = ckpt[key]
@@ -68,14 +75,29 @@ def load_model_from_checkpoint(
         if _matches(model, state_dict):
             break
     else:
-        raise ValueError(f"Weights in {weights} do not fit any scale of {cfg_path} (tried {scales})")
+        raise ValueError(f"Weights in {source} do not fit any scale of {cfg_path} (tried {scales})")
     if scale != preferred:
         log_info("Checkpoint matches scale '%s' of %s (yaml default is '%s')", scale, cfg_path, preferred)
 
     model.load_state_dict(state_dict)
     model.nc = model.number_of_classes
-    names = {int(k): str(v) for k, v in (ckpt.get("names") or {}).items()}
+    raw_names = ckpt.get("names") or {}
+    names = {int(k): str(v) for k, v in (raw_names.items() if isinstance(raw_names, dict) else enumerate(raw_names))}
     names = {i: names.get(i, str(i)) for i in range(model.nc)}
     model.names = names
     model.to(resolve_device(device)).float().eval()
     return LoadedModel(model=model, config=config, names=names, scale=scale, weights_key=key)
+
+
+def resolve_resume_checkpoint(config: SimplifiedConfig) -> Path | None:
+    """Resolve the requested resume checkpoint without creating run directories."""
+    if not config.resume:
+        return None
+    path = (
+        Path(config.resume)
+        if isinstance(config.resume, str)
+        else (Path(config.project or "runs") / (config.name or "exp") / "train" / "weights" / "last.pt")
+    )
+    if not path.is_file():
+        raise FileNotFoundError(f"Resume checkpoint not found: {path}")
+    return path

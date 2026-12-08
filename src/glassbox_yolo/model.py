@@ -4,7 +4,9 @@ from typing import Optional
 from .config import SimplifiedConfig
 from .core.logger import log_info
 from .core.model import SimplifiedDetectionModel
-from .core.utils import apply_state_dict, read_checkpoint, yaml_load
+from .core.utils import WeightLoadingPolicy, apply_state_dict, read_checkpoint, yaml_load
+from .engine.checkpoint import load_model_from_checkpoint, resolve_resume_checkpoint
+from .engine.random_state import seed_everything
 from .weights import pretrained_identifier
 
 
@@ -15,8 +17,15 @@ def build_model(config: SimplifiedConfig, *, weights: Optional[str] = None) -> S
     spec, that spec is used to build the model. Set config.use_model_config=True
     to force construction from config.model instead.
     """
+    seed_everything(config.seed or 0)
     weight_source = weights or config.weights
     nc = 1 if config.single_class else config.extra.get("nc")
+    resume_path = resolve_resume_checkpoint(config)
+    if resume_path is not None:
+        loaded = load_model_from_checkpoint(resume_path, use_ema=False)
+        if nc is not None and nc != loaded.model.nc:
+            raise ValueError("Cannot change the number of classes when resuming training.")
+        return loaded.model
 
     state_dict: Optional[dict] = None
     from .engine.export import resolve_model_cfg
@@ -25,7 +34,9 @@ def build_model(config: SimplifiedConfig, *, weights: Optional[str] = None) -> S
 
     if weight_source:
         identifier = pretrained_identifier(weight_source)
-        state_dict, ckpt_yaml = read_checkpoint(weight_source)
+        state_dict, ckpt_yaml = read_checkpoint(
+            weight_source, infer_architecture=identifier is None and not config.use_model_config
+        )
 
         force_config_arch = bool(getattr(config, "use_model_config", False))
         if ckpt_yaml is not None and not force_config_arch:
@@ -46,6 +57,6 @@ def build_model(config: SimplifiedConfig, *, weights: Optional[str] = None) -> S
     detection_model = SimplifiedDetectionModel(model_reference, number_of_classes=nc)
 
     if state_dict is not None:
-        apply_state_dict(state_dict, detection_model)
+        apply_state_dict(state_dict, detection_model, policy=WeightLoadingPolicy(config.weight_loading_policy))
 
     return detection_model

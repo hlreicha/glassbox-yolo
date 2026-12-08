@@ -19,9 +19,9 @@ def interp_vectorized(recalls: torch.Tensor, precisions: torch.Tensor, x: torch.
     """
     # Calculate AP using 101-point interpolation
     n_thresh = recalls.shape[1]
-    recall_indexes = torch.searchsorted(recalls.T.contiguous(), x.unsqueeze(0).expand(n_thresh, 101), right=True).clamp(
-        max=recalls.shape[0] - 1
-    )
+    recall_indexes = torch.searchsorted(
+        recalls.T.contiguous(), x.unsqueeze(0).expand(n_thresh, 101).contiguous(), right=True
+    ).clamp(max=recalls.shape[0] - 1)
     idx_left = (recall_indexes - 1).clamp(min=0)
     recall_left = torch.gather(recalls.T, 1, idx_left)
     recall_right = torch.gather(recalls.T, 1, recall_indexes)

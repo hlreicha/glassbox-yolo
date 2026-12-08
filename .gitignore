@@ -24,3 +24,8 @@ dist/
 *.safetensors
 *.cache
 *.cache.json
+
+.model-cache/
+.coverage
+.coverage.*
+htmlcov/

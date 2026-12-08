@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
 from .config import SimplifiedConfig, load_config
+from .core.utils import WeightLoadingPolicy
 from .engine.trainer import Trainer
 from .model import build_model
 from .weights import pretrained_identifier
@@ -72,7 +73,7 @@ class SimplifiedYoloPipeline:
             if pretrained_identifier(config.pretrained) is not None:
                 self.model = build_model(config)
             else:
-                self.model.load(config.pretrained)
+                self.model.load(config.pretrained, policy=WeightLoadingPolicy(config.weight_loading_policy))
         self.config = config
         self._trainer = None
 
@@ -97,4 +98,4 @@ def run_training(
         base_config = base_config.updated(validate=validate)
 
     pipeline = SimplifiedYoloPipeline(base_config)
-    return pipeline.train_and_validate()
+    return pipeline.train()

@@ -1,4 +1,6 @@
 import math
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
@@ -54,10 +56,12 @@ def load_checkpoint_file(path: str | Path, *, trusted: bool = False) -> Any:
     Arbitrary pickled objects require explicit trust. Never enable ``trusted``
     for a checkpoint of unknown provenance.
     """
-    from ..config import SimplifiedConfig
+    from ..config import OptimizerName, SimplifiedConfig
 
     aliases = [
         SimplifiedConfig,
+        WeightLoadingPolicy,
+        OptimizerName,
         (SimplifiedConfig, "yolo.config.SimplifiedConfig"),
         (SimplifiedConfig, "simplified_yolo.config.SimplifiedConfig"),
     ]
@@ -80,10 +84,14 @@ def load_checkpoint_file(path: str | Path, *, trusted: bool = False) -> Any:
             checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     if isinstance(checkpoint, dict) and isinstance(checkpoint.get("config"), dict):
         checkpoint["config"] = SimplifiedConfig.model_validate(checkpoint["config"])
+    elif isinstance(checkpoint, dict) and isinstance(checkpoint.get("config"), SimplifiedConfig):
+        checkpoint["config"] = SimplifiedConfig.model_validate(checkpoint["config"].model_dump())
     return checkpoint
 
 
-def read_checkpoint(path: str | Path, *, trusted: bool = False) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+def read_checkpoint(
+    path: str | Path, *, trusted: bool = False, infer_architecture: bool = False
+) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """Load a checkpoint file and return (state_dict, model_yaml).
 
     Handles Ultralytics-style .pt files that pickle an nn.Module under 'ema' or
@@ -104,23 +112,99 @@ def read_checkpoint(path: str | Path, *, trusted: bool = False) -> Tuple[Dict[st
         model_yaml = None
 
     state_dict = entry if isinstance(entry, dict) else entry.state_dict()
+    if infer_architecture and model_yaml is None and isinstance(ckpt, dict) and "config" in ckpt:
+        from ..engine.checkpoint import restore_checkpoint_model
 
+        model_yaml = restore_checkpoint_model(ckpt, source=str(path)).model.yaml
     return state_dict, model_yaml
 
 
-def apply_state_dict(state_dict: Mapping[str, Any], module: nn.Module) -> None:
-    """Copy shape-compatible parameters from state_dict into module."""
-    filtered = intersect_dicts(state_dict, module.state_dict())
-    missing = set(module.state_dict().keys()) - set(filtered.keys())
-    if missing:
-        log_info("Skipping %d unmatched parameters during weight load", len(missing))
-    module.load_state_dict(filtered, strict=False)
+class WeightLoadingPolicy(str, Enum):
+    """Control which mismatched checkpoint entries may be skipped."""
+
+    STRICT = "strict"
+    TRANSFER = "transfer"
+    PARTIAL = "partial"
 
 
-def load_weights(path: str | Path, module: nn.Module) -> None:
-    """Load a checkpoint file into module. Shape-incompatible entries are skipped."""
+@dataclass(frozen=True, slots=True)
+class WeightLoadReport:
+    """Names of copied, missing, unexpected and incompatible tensors."""
+
+    loaded: tuple[str, ...]
+    missing: tuple[str, ...]
+    unexpected: tuple[str, ...]
+    incompatible: tuple[str, ...]
+
+
+def apply_state_dict(
+    state_dict: Mapping[str, Any],
+    module: nn.Module,
+    *,
+    policy: WeightLoadingPolicy = WeightLoadingPolicy.STRICT,
+) -> WeightLoadReport:
+    """Validate tensor compatibility before modifying a model.
+
+    Transfer allows mismatches only in the detection classification branch.
+    Partial loading is an explicit opt-in for custom architectures.
+    """
+    policy = WeightLoadingPolicy(policy)
+    target = module.state_dict()
+    common = set(state_dict) & set(target)
+    compatible = {
+        key: state_dict[key]
+        for key in common
+        if isinstance(state_dict[key], torch.Tensor) and state_dict[key].shape == target[key].shape
+    }
+    report = WeightLoadReport(
+        loaded=tuple(sorted(compatible)),
+        missing=tuple(sorted(set(target) - set(state_dict))),
+        unexpected=tuple(sorted(set(state_dict) - set(target))),
+        incompatible=tuple(sorted(common - set(compatible))),
+    )
+    unmatched = (*report.missing, *report.unexpected, *report.incompatible)
+    from .modules.detect import Detect
+
+    class_prefixes = tuple(
+        f"{name + '.' if name else ''}class_conv."
+        for name, child in module.named_modules()
+        if isinstance(child, Detect)
+    )
+    if policy == WeightLoadingPolicy.STRICT:
+        invalid = unmatched
+    elif policy == WeightLoadingPolicy.TRANSFER:
+        # A missing or unexpected tensor is not a class-count shape mismatch.
+        invalid = (
+            *report.missing,
+            *report.unexpected,
+            *(key for key in report.incompatible if not key.startswith(class_prefixes)),
+        )
+    else:
+        invalid = ()
+    if invalid or not report.loaded:
+        raise ValueError(
+            f"Checkpoint does not match model ({policy.value}): {len(invalid)} unmatched entries; "
+            f"examples: {invalid[:5]}; {len(report.loaded)} compatible entries"
+        )
+    if unmatched:
+        log_info(
+            "Weight loading (%s): %d loaded, %d missing, %d unexpected, %d incompatible",
+            policy.value,
+            len(report.loaded),
+            len(report.missing),
+            len(report.unexpected),
+            len(report.incompatible),
+        )
+    module.load_state_dict(compatible, strict=policy == WeightLoadingPolicy.STRICT)
+    return report
+
+
+def load_weights(
+    path: str | Path, module: nn.Module, *, policy: WeightLoadingPolicy = WeightLoadingPolicy.STRICT
+) -> WeightLoadReport:
+    """Load a checkpoint using the selected compatibility policy."""
     state_dict, _ = read_checkpoint(path)
-    apply_state_dict(state_dict, module)
+    return apply_state_dict(state_dict, module, policy=policy)
 
 
 def count_parameters(module: nn.Module) -> int:

@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .core.utils import WeightLoadingPolicy
+
 
 class OptimizerName(str, Enum):
     """Supported training optimizers."""
@@ -13,6 +15,19 @@ class OptimizerName(str, Enum):
     SGD = "sgd"
     ADAM = "adam"
     ADAMW = "adamw"
+
+
+class LossConfig(BaseModel):
+    """Validated detection-loss options formerly read directly from extra."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+    reg_max: int = Field(default=16, gt=0)
+    strides: tuple[int, ...] = (8, 16, 32)
+    box_gain: float = Field(default=0.05, ge=0)
+    cls_gain: float = Field(default=0.5, ge=0)
+    dfl_gain: float = Field(default=1.0, ge=0)
+    topk: int = Field(default=10, gt=0)
+    expand_small_boxes: bool = False
 
 
 class SimplifiedConfig(BaseModel):
@@ -44,7 +59,8 @@ class SimplifiedConfig(BaseModel):
     # When a pretrained checkpoint carries its own architecture spec, that spec
     # is used by default. Set this True to build from `model` (config yaml) instead.
     use_model_config: bool = False
-    seed: int | None = None
+    weight_loading_policy: WeightLoadingPolicy = Field(default=WeightLoadingPolicy.TRANSFER, validate_default=True)
+    seed: int | None = Field(default=None, ge=0, le=2**32 - 1)
     lr0: float | None = None
     lrf: float | None = None
     cos_lr: bool = False
@@ -103,6 +119,11 @@ class SimplifiedConfig(BaseModel):
     export_ema: bool = False
 
     extra: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def loss_config(self) -> LossConfig:
+        """Validate loss parameters while retaining the public extra mapping."""
+        return LossConfig.model_validate(self.extra)
 
     @field_validator("optimizer", mode="before")
     @classmethod
@@ -314,6 +335,7 @@ def _select_numeric(section: Mapping[str, Any]) -> dict[str, Any]:
         "pretrained",
         "weights",
         "use_model_config",
+        "weight_loading_policy",
         "seed",
         "lr0",
         "lrf",

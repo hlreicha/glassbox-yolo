@@ -13,7 +13,7 @@ def letterbox_image(image: np.ndarray, imgsz: int) -> tuple[np.ndarray, float, i
     """Resize to fit imgsz x imgsz keeping aspect ratio. Returns (canvas, ratio, left, top)."""
     h, w = image.shape[:2]
     ratio = min(imgsz / h, imgsz / w)
-    new_w, new_h = round(w * ratio), round(h * ratio)
+    new_w, new_h = max(1, round(w * ratio)), max(1, round(h * ratio))
     if (new_w, new_h) != (w, h):
         interp = cv2.INTER_LINEAR if ratio > 1 else cv2.INTER_AREA
         image = cv2.resize(image, (new_w, new_h), interpolation=interp)
@@ -37,20 +37,28 @@ class Predictor:
         self.max_det = max_det
 
     @torch.inference_mode()
-    def __call__(self, image_bgr: np.ndarray) -> np.ndarray:
-        """Detect objects in a BGR image. Returns (N, 6) rows of x1, y1, x2, y2, conf, cls in original pixels."""
-        h, w = image_bgr.shape[:2]
-        canvas, ratio, left, top = letterbox_image(image_bgr, self.imgsz)
-        rgb = np.ascontiguousarray(canvas[:, :, ::-1].transpose(2, 0, 1))
-        batch = torch.from_numpy(rgb).to(self.device).float().div_(255.0).unsqueeze(0)
-
+    def predict_batch(self, images: list[np.ndarray]) -> list[np.ndarray]:
+        """Detect objects in BGR images with one forward pass per batch."""
+        if not images:
+            return []
+        prepared = [letterbox_image(image, self.imgsz) for image in images]
+        rgb = np.stack([canvas[:, :, ::-1].transpose(2, 0, 1) for canvas, *_ in prepared])
+        batch = torch.from_numpy(np.ascontiguousarray(rgb)).to(self.device).float().div_(255.0)
         out = self.model(batch)
         decoded = out[0] if isinstance(out, (tuple, list)) else out
-        det = nms(decoded.float(), conf_thres=self.conf, iou_thres=self.iou, max_det=self.max_det)[0].cpu().numpy()
+        detections = nms(decoded.float(), conf_thres=self.conf, iou_thres=self.iou, max_det=self.max_det)
+        results = []
+        for image, (_, ratio, left, top), detection in zip(images, prepared, detections, strict=True):
+            h, w = image.shape[:2]
+            det = detection.cpu().numpy()
+            det[:, [0, 2]] = ((det[:, [0, 2]] - left) / ratio).clip(0, w)
+            det[:, [1, 3]] = ((det[:, [1, 3]] - top) / ratio).clip(0, h)
+            results.append(det)
+        return results
 
-        det[:, [0, 2]] = ((det[:, [0, 2]] - left) / ratio).clip(0, w)
-        det[:, [1, 3]] = ((det[:, [1, 3]] - top) / ratio).clip(0, h)
-        return det
+    def __call__(self, image_bgr: np.ndarray) -> np.ndarray:
+        """Return (N, 6) rows of xyxy, confidence and class in original pixels."""
+        return self.predict_batch([image_bgr])[0]
 
 
 def class_color(cls: int) -> tuple[int, int, int]:

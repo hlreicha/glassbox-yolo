@@ -1,0 +1,39 @@
+name: distribution validation
+
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.13
+      - run: uv lock --check
+      - run: uv build
+      - run: uvx --python 3.13 twine check dist/*
+      - name: Install and test built wheel outside checkout
+        run: |
+          work=$(mktemp -d)
+          uv venv --python 3.13 "$work/venv"
+          uv pip install --python "$work/venv/bin/python" --torch-backend cpu dist/*.whl
+          cp scripts/smoke_wheel.py "$work/"
+          cd "$work"
+          unset PYTHONPATH
+          venv/bin/python smoke_wheel.py
+          venv/bin/glassbox-yolo --help
+          venv/bin/glassbox-yolo predict --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distribution
+          path: dist/

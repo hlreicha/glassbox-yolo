@@ -8,7 +8,7 @@ import torch.nn as nn
 from .builder import parse_model
 from .modules.conv import Conv as _Conv
 from .modules.detect import Detect as _Detect
-from .utils import fuse_conv_and_bn, initialize_weights, load_weights, yaml_load
+from .utils import WeightLoadingPolicy, WeightLoadReport, fuse_conv_and_bn, initialize_weights, load_weights, yaml_load
 
 
 class SimplifiedDetectionModel(nn.Module):
@@ -49,8 +49,11 @@ class SimplifiedDetectionModel(nn.Module):
     def head_outputs(self, x: torch.Tensor) -> Any:
         return self.forward(x)
 
-    def load(self, weights: str | Path) -> None:
-        load_weights(weights, self)
+    def load(
+        self, weights: str | Path, *, policy: WeightLoadingPolicy = WeightLoadingPolicy.STRICT
+    ) -> WeightLoadReport:
+        """Load weights using explicit compatibility rules."""
+        return load_weights(weights, self, policy=policy)
 
     def fuse(self) -> "SimplifiedDetectionModel":
         """Fold Conv+BatchNorm pairs into single convolutions for inference.
