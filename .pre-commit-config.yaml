@@ -25,9 +25,9 @@ repos:
     hooks:
       - id: ruff-check
         args: [--fix]
-        files: '^(src/glassbox_yolo/|tests/|examples/|scripts/|train\.py$)'
+        files: '^(src/glassbox_yolo/|tests/|examples/|scripts/)'
       - id: ruff-format
-        files: '^(src/glassbox_yolo/|tests/|examples/|scripts/|train\.py$)'
+        files: '^(src/glassbox_yolo/|tests/|examples/|scripts/)'
   - repo: https://github.com/abravalheri/validate-pyproject
     rev: '0.26'
     hooks:
