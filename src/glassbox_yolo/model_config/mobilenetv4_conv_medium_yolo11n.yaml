@@ -1,0 +1,24 @@
+scale: n
+number_of_classes: 80
+scales:
+  n: [0.50, 0.25, 1024]
+
+model:
+  backbone:
+    - MobileNetv4Stage1: {from_idx: -1, num_of_repeats: 1, args: [conv_medium]}  # 0: P3/8
+    - MobileNetv4Stage2: {from_idx: -1, num_of_repeats: 1, args: [conv_medium]}  # 1: P4/16
+    - MobileNetv4Stage3: {from_idx: -1, num_of_repeats: 1, args: [conv_medium]}  # 2: P5/32
+  head:
+    - nn.Upsample: {from_idx: -1, num_of_repeats: 1, args: [None, 2, "nearest"]}
+    - Concat: {from_idx: [-1, 1], num_of_repeats: 1, args: [1]}
+    - C3k2: {from_idx: -1, num_of_repeats: 2, args: [512, False]}
+    - nn.Upsample: {from_idx: -1, num_of_repeats: 1, args: [None, 2, "nearest"]}
+    - Concat: {from_idx: [-1, 0], num_of_repeats: 1, args: [1]}
+    - C3k2: {from_idx: -1, num_of_repeats: 2, args: [256, False]}
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [256, 3, 2]}
+    - Concat: {from_idx: [-1, 5], num_of_repeats: 1, args: [1]}
+    - C3k2: {from_idx: -1, num_of_repeats: 2, args: [512, False]}
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [512, 3, 2]}
+    - Concat: {from_idx: [-1, 2], num_of_repeats: 1, args: [1]}
+    - C3k2: {from_idx: -1, num_of_repeats: 2, args: [1024, True]}
+    - Detect: {from_idx: [8, 11, 14], num_of_repeats: 1, args: []}

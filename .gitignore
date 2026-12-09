@@ -17,3 +17,15 @@ runs/
 *.egg-info/
 build/
 dist/
+.idea/
+.ruff_cache/
+*.pt
+*.pth
+*.safetensors
+*.cache
+*.cache.json
+
+.model-cache/
+.coverage
+.coverage.*
+htmlcov/
