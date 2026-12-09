@@ -78,7 +78,7 @@ dev = [
     "pre-commit>=4.0.1,<5",
     "ty",
     "deptry",
-    "twine>=6,<7",
+    "twine>=6,<8",
 ]
 
 integration = [
