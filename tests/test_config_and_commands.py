@@ -36,6 +36,12 @@ def test_config_validates_and_preserves_json_aliases() -> None:
         config.updated(typo=True)
 
 
+def test_nested_pretrained_ema_configuration() -> None:
+    config = load_config({"model": "yolo11.yaml", "data": "data.yaml", "training": {"pretrained_use_ema": False}})
+    assert config.pretrained_use_ema is False
+    assert config.model_dump()["pretrained_use_ema"] is False
+
+
 @pytest.mark.parametrize("command", ["train", "val", "predict", "export"])
 def test_unified_cli_help(command: str) -> None:
     result = CliRunner().invoke(app, [command, "--help"])
@@ -77,7 +83,14 @@ def test_restore_actual_legacy_dataclass(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_training_checkpoint_roundtrip(tiny_config: SimplifiedConfig, tmp_path: Path) -> None:
-    config = tiny_config.updated(project=str(tmp_path), name="smoke", export_onnx=False, warmup_epochs=0, do_ema=False)
+    config = tiny_config.updated(
+        project=str(tmp_path),
+        name="smoke",
+        export_onnx=False,
+        warmup_epochs=0,
+        do_ema=False,
+        reference_batch_size=tiny_config.batch_size,
+    )
     trainer = Trainer(build_model(config), config)
     before = next(trainer.model.parameters()).detach().clone()
     result = trainer.fit()

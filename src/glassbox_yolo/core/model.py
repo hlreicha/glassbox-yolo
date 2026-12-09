@@ -50,10 +50,14 @@ class SimplifiedDetectionModel(nn.Module):
         return self.forward(x)
 
     def load(
-        self, weights: str | Path, *, policy: WeightLoadingPolicy = WeightLoadingPolicy.STRICT
+        self,
+        weights: str | Path,
+        *,
+        policy: WeightLoadingPolicy = WeightLoadingPolicy.STRICT,
+        use_ema: bool = True,
     ) -> WeightLoadReport:
         """Load weights using explicit compatibility rules."""
-        return load_weights(weights, self, policy=policy)
+        return load_weights(weights, self, policy=policy, use_ema=use_ema)
 
     def fuse(self) -> "SimplifiedDetectionModel":
         """Fold Conv+BatchNorm pairs into single convolutions for inference.

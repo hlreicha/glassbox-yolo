@@ -7,7 +7,7 @@ git clone https://github.com/hlreicha/glassbox-yolo.git
 cd glassbox-yolo
 uv python install 3.13
 uv lock --check
-uv sync --locked --extra export
+uv sync --locked --extra export --group integration
 uv run pre-commit install
 uv run ruff check --fix .
 uv run ruff format .
@@ -21,7 +21,7 @@ The committed lockfile describes the default PyPI environment. For CPU-only deve
 
 ```bash
 uv venv --python 3.13
-uv pip install --torch-backend cpu -e '.[test,export]' pytest-cov onnxruntime
+uv pip install --torch-backend cpu --group dev --group integration -e '.[export]'
 uv run --no-sync pytest --cov=glassbox_yolo --cov-report=term-missing
 ```
 

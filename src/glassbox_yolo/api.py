@@ -156,13 +156,16 @@ class GlassboxYOLO:
     def train(self, config: SimplifiedConfig | str | Path | Mapping[str, Any]) -> TrainingResult:
         """Fine-tune from this checkpoint in a separate training run.
 
+        The raw/EMA weight selection from this detector is preserved.
         The currently loaded inference model is not mutated. Load the returned
         best_model checkpoint to use the newly trained detector.
         """
         from .pipeline import SimplifiedYoloPipeline
 
         settings = config if isinstance(config, SimplifiedConfig) else load_config(config)
-        settings = settings.updated(pretrained=str(self.checkpoint), device=self.device)
+        settings = settings.updated(
+            pretrained=str(self.checkpoint), pretrained_use_ema=self.use_ema, device=self.device
+        )
         pipeline = SimplifiedYoloPipeline(settings)
         metrics = pipeline.train() or {}
         return TrainingResult.model_validate(metrics)

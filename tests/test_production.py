@@ -85,7 +85,14 @@ def test_resume_missing_fails_before_creating_output(tiny_config: SimplifiedConf
 
 
 def test_resume_training_roundtrip(tiny_config: SimplifiedConfig, tmp_path: Path) -> None:
-    config = tiny_config.updated(project=str(tmp_path), name="resume", export_onnx=False, warmup_epochs=0, do_ema=False)
+    config = tiny_config.updated(
+        project=str(tmp_path),
+        name="resume",
+        export_onnx=False,
+        warmup_epochs=0,
+        do_ema=False,
+        reference_batch_size=tiny_config.batch_size,
+    )
     trainer = Trainer(build_model(config), config)
     trainer.fit()
     checkpoint = tmp_path / "resume/train/weights/last.pt"
@@ -119,7 +126,44 @@ def test_api_fine_tunes_local_legacy_checkpoint(
     tiny_checkpoint: Path, tiny_config: SimplifiedConfig, tmp_path: Path
 ) -> None:
     detector = GlassboxYOLO(tiny_checkpoint, device="cpu")
-    config = tiny_config.updated(project=str(tmp_path), name="api", export_onnx=False, warmup_epochs=0, do_ema=False)
+    config = tiny_config.updated(
+        project=str(tmp_path),
+        name="api",
+        export_onnx=False,
+        warmup_epochs=0,
+        do_ema=False,
+        reference_batch_size=tiny_config.batch_size,
+    )
     result = detector.train(config)
     assert result.best_model is not None and result.best_model.is_file()
     assert result.epochs == 1
+
+
+def test_gradient_accumulation_preserves_upstream_epoch_schedule(
+    tiny_config: SimplifiedConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retain the upstream step interval even when an epoch ends mid-interval."""
+    # Four batches per epoch, six iterations between optimizer steps.
+    config = tiny_config.updated(
+        epochs=3,
+        reference_batch_size=24,
+        warmup_epochs=0,
+        validate=False,
+        save=False,
+        export_onnx=False,
+        do_ema=True,
+    )
+    trainer = Trainer(build_model(config), config)
+    steps_after_epoch: list[tuple[int, int]] = []
+    train_epoch = trainer._train_epoch
+
+    def record_steps(epoch: int, num_batches: int, num_warmups: int) -> torch.Tensor | None:
+        assert num_batches == 4
+        loss = train_epoch(epoch, num_batches, num_warmups)
+        steps_after_epoch.append((trainer._last_optimized_step, trainer.ema.update_after_step))
+        return loss
+
+    monkeypatch.setattr(trainer, "_train_epoch", record_steps)
+    trainer.fit()
+    # No forced step in epoch 0; steps at global iterations 5 and 11.
+    assert steps_after_epoch == [(-1, 0), (5, 1), (11, 2)]

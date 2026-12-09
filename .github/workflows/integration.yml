@@ -25,5 +25,5 @@ jobs:
           key: weights-${{ hashFiles('src/glassbox_yolo/weights.py') }}
       - run: uv python install 3.13
       - run: uv venv --python 3.13
-      - run: uv pip install --torch-backend cpu -e '.[test,export]' onnxruntime
+      - run: uv pip install --torch-backend cpu --group dev --group integration -e '.[export]'
       - run: uv run --no-sync pytest -v tests/test_weights.py tests/test_onnx_parity.py

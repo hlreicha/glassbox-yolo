@@ -38,7 +38,7 @@ Changes are unreleased; no new release version is implied.
 
 - Centralized Python, NumPy and PyTorch seeding before model creation and training; workers are explicitly seeded.
 - Versioned dataset cache fingerprints include annotation contents and image metadata rather than directory timestamps alone.
-- Split epoch training and resume resolution from `Trainer.fit()`. Training checkpoints now persist RNG and early-stopping state and are saved atomically.
+- Split epoch training and resume resolution from `Trainer.fit()`, retaining the upstream gradient-accumulation step schedule (no forced final-batch optimizer step). Training checkpoints now persist RNG and early-stopping state and are saved atomically.
 - Preserved the committed `uv.lock`; CI checks its consistency, with separate CPU-backend environments for accelerator-specific tests.
 - Made the README package-first with `uv add` installation, standalone dataset and training configurations, and detailed public Python API workflows. Source-checkout and development setup remain in `CONTRIBUTING.md`.
 - Added YOLO-related PyPI keywords and more specific scientific/engineering classifiers. Retained Python 3.10–3.13 support.
@@ -46,7 +46,8 @@ Changes are unreleased; no new release version is implied.
 ### Fixed
 
 - Stale package paths and console entry points resulting from the source layout migration.
-- Training epochs with fewer batches than the gradient accumulation interval now perform an optimizer step.
+- Fine-tuning preserves the raw/EMA weight selection made when loading the public detector; configuration-driven training supports `pretrained_use_ema` (defaults to true).
+- CI installs test tools and integration dependencies from the declared dependency groups instead of relying on a test extra.
 - Checkpoints no longer save unused EMA weights when EMA is disabled; inference falls back to raw weights when EMA is absent.
 - DataLoader worker initialization is compatible with spawn-based multiprocessing.
 - Export rejects destinations that would overwrite the input checkpoint or an official cached release artifact.

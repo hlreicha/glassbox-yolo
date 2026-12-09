@@ -31,10 +31,10 @@ jobs:
       - run: uv venv --python ${{ matrix.python-version }}
       - name: Install CPU PyTorch and test tools
         if: runner.os != 'macOS'
-        run: uv pip install --torch-backend cpu -e '.[test]' pytest-cov
+        run: uv pip install --torch-backend cpu --group dev -e .
       - name: Install native macOS PyTorch and test tools
         if: runner.os == 'macOS'
-        run: uv pip install -e '.[test]' pytest-cov
+        run: uv pip install --group dev -e .
       - run: uv run --no-sync pytest --cov=glassbox_yolo --cov-report=term-missing -q
       - run: uv run --no-sync glassbox-yolo --help
   quality:
@@ -53,7 +53,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv python install 3.13
       - run: uv venv --python 3.13
-      - run: uv pip install --torch-backend cpu -e '.[test,export]' ty deptry
+      - run: uv pip install --torch-backend cpu --group dev -e '.[export]'
       - name: Static type diagnostics (non-blocking while legacy annotations are improved)
         continue-on-error: true
         run: uv run --no-sync ty check src/glassbox_yolo

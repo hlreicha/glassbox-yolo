@@ -35,7 +35,9 @@ def build_model(config: SimplifiedConfig, *, weights: Optional[str] = None) -> S
     if weight_source:
         identifier = pretrained_identifier(weight_source)
         state_dict, ckpt_yaml = read_checkpoint(
-            weight_source, infer_architecture=identifier is None and not config.use_model_config
+            weight_source,
+            use_ema=config.pretrained_use_ema,
+            infer_architecture=identifier is None and not config.use_model_config,
         )
 
         force_config_arch = bool(getattr(config, "use_model_config", False))

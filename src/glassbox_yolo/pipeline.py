@@ -18,7 +18,7 @@ class SimplifiedYoloPipeline:
 
     def load_weights(self, weights_path: str | Path) -> None:
         """Load weights into the underlying YOLO model."""
-        self.model.load(weights_path)
+        self.model.load(weights_path, use_ema=self.config.pretrained_use_ema)
 
     def train(self, **extra_kwargs: Any) -> Dict[str, Any] | None:
         """Train the model with optional runtime overrides."""
@@ -69,11 +69,15 @@ class SimplifiedYoloPipeline:
             else:
                 extra[field] = value
         config = self.config.updated(**changes, extra=extra)
-        if "pretrained" in changes and config.pretrained:
+        if {"pretrained", "pretrained_use_ema"} & changes.keys() and config.pretrained:
             if pretrained_identifier(config.pretrained) is not None:
                 self.model = build_model(config)
             else:
-                self.model.load(config.pretrained, policy=WeightLoadingPolicy(config.weight_loading_policy))
+                self.model.load(
+                    config.pretrained,
+                    policy=WeightLoadingPolicy(config.weight_loading_policy),
+                    use_ema=config.pretrained_use_ema,
+                )
         self.config = config
         self._trainer = None
 

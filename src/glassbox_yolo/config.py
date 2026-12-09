@@ -56,6 +56,7 @@ class SimplifiedConfig(BaseModel):
     validation_enabled: bool = Field(default=True, alias="validate")
     save: bool = True
     pretrained: str | None = None
+    pretrained_use_ema: bool = True  # Select initial weights independently of training EMA.
     # When a pretrained checkpoint carries its own architecture spec, that spec
     # is used by default. Set this True to build from `model` (config yaml) instead.
     use_model_config: bool = False
@@ -333,6 +334,7 @@ def _select_numeric(section: Mapping[str, Any]) -> dict[str, Any]:
         "validate",
         "save",
         "pretrained",
+        "pretrained_use_ema",
         "weights",
         "use_model_config",
         "weight_loading_policy",

@@ -90,20 +90,26 @@ def load_checkpoint_file(path: str | Path, *, trusted: bool = False) -> Any:
 
 
 def read_checkpoint(
-    path: str | Path, *, trusted: bool = False, infer_architecture: bool = False
+    path: str | Path, *, trusted: bool = False, infer_architecture: bool = False, use_ema: bool = True
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """Load a checkpoint file and return (state_dict, model_yaml).
 
     Handles Ultralytics-style .pt files that pickle an nn.Module under 'ema' or
     'model', Trainer-style dicts with a 'model' state_dict entry, and plain
     state_dict files. model_yaml is None when the checkpoint does not carry an
-    architecture spec.
+    architecture spec. EMA is preferred when available unless use_ema is False.
     """
     from ..weights import resolve_weights
 
     ckpt = load_checkpoint_file(resolve_weights(path), trusted=trusted)
 
-    entry = ckpt.get("ema") or ckpt.get("model") or ckpt if isinstance(ckpt, dict) else ckpt
+    entry = ckpt
+    if isinstance(ckpt, dict) and ("model" in ckpt or "ema" in ckpt):
+        entry = ckpt.get("ema") if use_ema else None
+        if entry is None:
+            entry = ckpt.get("model")
+        if entry is None:
+            raise ValueError(f"Checkpoint {path} does not contain the requested model weights.")
 
     model_yaml = ckpt.get("model_yaml") if isinstance(ckpt, dict) else None
     if model_yaml is None:
@@ -115,7 +121,7 @@ def read_checkpoint(
     if infer_architecture and model_yaml is None and isinstance(ckpt, dict) and "config" in ckpt:
         from ..engine.checkpoint import restore_checkpoint_model
 
-        model_yaml = restore_checkpoint_model(ckpt, source=str(path)).model.yaml
+        model_yaml = restore_checkpoint_model(ckpt, source=str(path), use_ema=use_ema).model.yaml
     return state_dict, model_yaml
 
 
@@ -200,10 +206,14 @@ def apply_state_dict(
 
 
 def load_weights(
-    path: str | Path, module: nn.Module, *, policy: WeightLoadingPolicy = WeightLoadingPolicy.STRICT
+    path: str | Path,
+    module: nn.Module,
+    *,
+    policy: WeightLoadingPolicy = WeightLoadingPolicy.STRICT,
+    use_ema: bool = True,
 ) -> WeightLoadReport:
     """Load a checkpoint using the selected compatibility policy."""
-    state_dict, _ = read_checkpoint(path)
+    state_dict, _ = read_checkpoint(path, use_ema=use_ema)
     return apply_state_dict(state_dict, module, policy=policy)
 
 

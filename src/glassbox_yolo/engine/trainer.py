@@ -188,7 +188,6 @@ class Trainer:
         running_loss = None
         self.model.train()
         self.optimizer.zero_grad(set_to_none=True)
-        last_optimized_step = epoch * num_batches - 1
         accum = self.accumulate
         pbar = tqdm(
             enumerate(self.train_loader),
@@ -224,9 +223,9 @@ class Trainer:
                 loss, loss_items = self.loss_fn(outputs, targets)
 
             self._scaler.scale(loss).backward()
-            should_step = num_iterations - last_optimized_step >= accum or step == num_batches - 1
+            should_step = num_iterations - self._last_optimized_step >= accum
             if should_step:
-                last_optimized_step = num_iterations
+                self._last_optimized_step = num_iterations
                 self._scaler.unscale_(self.optimizer)
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=10.0)
                 self._scaler.step(self.optimizer)
@@ -257,6 +256,8 @@ class Trainer:
         stop_early = False
 
         start_epoch = self._resume_training()
+        # Preserve the upstream optimizer-step schedule across epoch boundaries.
+        self._last_optimized_step = -1
         epochs_trained = start_epoch
 
         for epoch in range(start_epoch, self.config.epochs):
