@@ -5,6 +5,7 @@ import pytest
 import torch
 
 from glassbox_yolo.core.model import SimplifiedDetectionModel
+from glassbox_yolo.core.modules.detect import Detect
 from glassbox_yolo.core.utils import yaml_load
 from glassbox_yolo.model import build_model
 
@@ -87,6 +88,28 @@ def test_mixed_main_and_aux_sources_use_matching_channels_and_tensors() -> None:
     assert main.shape == (2, 8, 8, 8)
     assert [t.shape for t in aux] == [(2, 144, 8, 8)] * 3
     assert model.save == [0, 1, 2]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="Aux activation checkpointing is CUDA-only")
+def test_aux_checkpoint_preserves_gradients_and_batchnorm() -> None:
+    eager = Detect(4, [16, 32], strides=[4, 8]).cuda().train()
+    aux = copy.deepcopy(eager)
+    aux.is_aux = True
+    features = [torch.randn(2, 16, 32, 32, device="cuda"), torch.randn(2, 32, 16, 16, device="cuda")]
+    results = []
+    for head in (eager, aux):
+        inputs = [x.detach().requires_grad_() for x in features]
+        with torch.autocast("cuda"):
+            outputs = head(inputs.copy())
+            loss = sum(out.float().square().mean() for out in outputs)
+        loss.backward()
+        results.append((
+            [out.detach() for out in outputs],
+            [x.grad for x in inputs],
+            [p.grad for p in head.parameters()],
+            list(head.buffers()),
+        ))
+    torch.testing.assert_close(results[1], results[0])
 
 
 def test_eval_mode_returns_decoded_boxes_and_scores() -> None:

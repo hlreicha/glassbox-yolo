@@ -274,6 +274,9 @@ The total loss is `main_loss + aux_lambda * aux_loss` (`aux_lambda` defaults to
 strides, which default to `[4, 8, 16]` for the P2/P3/P4 head. Override them to
 match your head, e.g. `"extra": {"aux_loss": {"strides": [4, 8, 16], "topk": 5}}`.
 Validation and prediction use the main head; ONNX export omits the auxiliary layers.
+During CUDA training the auxiliary detection head recomputes its box and class
+branch activations during backward to lower peak VRAM. This trades compute
+for memory without changing the assignment algorithm or the batch size.
 
 ## Augmentation
 
