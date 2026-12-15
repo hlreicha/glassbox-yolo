@@ -74,6 +74,7 @@ class SimplifiedConfig(BaseModel):
     warmup_epochs: float = 3.0
     warmup_momentum: float = 0.8
     warmup_bias_lr: float = 0.1
+    aux_lambda: float = Field(default=0.25, ge=0, allow_inf_nan=False)
     reference_batch_size: int = Field(default=64, gt=0)
     verbose: bool = True
 
@@ -125,6 +126,14 @@ class SimplifiedConfig(BaseModel):
     def loss_config(self) -> LossConfig:
         """Validate loss parameters while retaining the public extra mapping."""
         return LossConfig.model_validate(self.extra)
+
+    @property
+    def aux_loss_config(self) -> LossConfig:
+        """Inherit main loss settings, with separate strides and optional overrides."""
+        overrides = self.extra.get("aux_loss", {})
+        if not isinstance(overrides, Mapping):
+            raise ValueError("extra.aux_loss must be a mapping of loss options")
+        return LossConfig.model_validate({**self.loss_config.model_dump(), "strides": (4, 8, 16), **overrides})
 
     @field_validator("optimizer", mode="before")
     @classmethod
@@ -349,6 +358,7 @@ def _select_numeric(section: Mapping[str, Any]) -> dict[str, Any]:
         "warmup_epochs",
         "warmup_momentum",
         "warmup_bias_lr",
+        "aux_lambda",
         "reference_batch_size",
         "name",
         "project",

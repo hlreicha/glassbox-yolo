@@ -1,20 +1,20 @@
 # Glassbox YOLO
 
-An MIT-licensed YOLO implementation for training, validation, inference and ONNX export. The pipeline is implemented from scratch to make each part of the detection workflow understandable and configurable.
+I built Glassbox YOLO from scratch so I could change the detector, train it, and see what changed. The backbone, neck, heads and loss are all in this repo. You can also use it to run predictions or export a trained model to ONNX.
 
-**Contents:** [Installation](#installation) · [Quick start](#quick-start) · [Python API](#python-api) · [Models](#models) · [Training](#training) · [Pretrained weights](#pretrained-yolo11-weights) · [Validation](#validation) · [Predict](#predict) · [Export](#export)
+[Installation](#installation) · [Quick start](#quick-start) · [Python API](#python-api) · [Models](#models) · [Auxiliary branches](#auxiliary-branches) · [Training](#training) · [Pretrained weights](#pretrained-yolo11-weights) · [Validation](#validation) · [Predict](#predict) · [Export](#export)
 
 ## Installation
 
-Glassbox YOLO supports Python 3.10–3.13. Install the package in your own application using [uv](https://docs.astral.sh/uv/); no repository checkout is needed for published releases.
+Glassbox YOLO runs on Python 3.10 through 3.13. You can install it with [uv](https://docs.astral.sh/uv/) without cloning the repo.
 
-For an existing uv project with a compatible `requires-python` range:
+If you already have a uv project, add the package.
 
 ```bash
 uv add glassbox-yolo
 ```
 
-For a new project using Python 3.13 (the version range keeps the project compatible with the package):
+If you're starting a new project, this sets one up with Python 3.13.
 
 ```bash
 uv init --python '>=3.13,<3.14' my-vision-app
@@ -22,13 +22,13 @@ cd my-vision-app
 uv add glassbox-yolo
 ```
 
-To enable ONNX export, install the optional extra instead:
+If you need ONNX export, install the export extra instead.
 
 ```bash
 uv add 'glassbox-yolo[export]'
 ```
 
-The package can also be installed with pip in an activated virtual environment:
+With pip, activate your virtual environment first.
 
 ```bash
 python -m pip install glassbox-yolo
@@ -36,7 +36,7 @@ python -m pip install glassbox-yolo
 
 ### CPU and CUDA environments
 
-The default installation uses PyPI's PyTorch distribution. For a dedicated CPU-only virtual environment on Linux or Windows, use:
+The default install gets PyTorch from PyPI. For a CPU-only environment on Linux or Windows, use the CPU build of PyTorch.
 
 ```bash
 uv venv --python 3.13
@@ -52,7 +52,7 @@ The examples below assume an installation managed by `uv add`. If you installed 
 
 ### Command line
 
-Run object detection with the official YOLO11n checkpoint. The weights are downloaded and cached automatically on first use:
+Try YOLO11n on one image. The first run downloads the weights and caches them for next time.
 
 ```bash
 uv run glassbox-yolo predict --weights yolo11n --source image.jpg
@@ -72,7 +72,7 @@ Use `uv run glassbox-yolo --help` for available commands and `uv run glassbox-yo
 
 ### Python
 
-Save the following as `inference.py` in your application, alongside an image named `image.jpg`:
+Save this as `inference.py` next to `image.jpg`.
 
 ```python
 from glassbox_yolo import GlassboxYOLO
@@ -81,7 +81,7 @@ model = GlassboxYOLO.from_pretrained("yolo11n")
 results = model.predict("image.jpg")
 ```
 
-Run it with:
+Then run the script.
 
 ```bash
 uv run python inference.py
@@ -91,7 +91,7 @@ The Python API returns detections in memory, without saving annotated images or 
 
 ## Python API
 
-`GlassboxYOLO` is the high-level entry point for applications, services and computer-vision pipelines. It manages checkpoint reconstruction and provides prediction, fine-tuning, validation and export methods. All examples can run in an application that has installed the package; no source checkout is required.
+Use `GlassboxYOLO` to load a checkpoint once and predict, fine-tune, validate or export it.
 
 ### Load a model
 
@@ -102,7 +102,7 @@ model = GlassboxYOLO.from_pretrained("yolo11n", device="auto")
 class_names = model.names
 ```
 
-`yolo11n` and `yolo11s` resolve to official pretrained PyTorch checkpoints. You can also load your own Glassbox YOLO training checkpoint:
+Use `yolo11n` or `yolo11s` for the official weights. To load your own checkpoint, pass its path.
 
 ```python
 from pathlib import Path
@@ -132,7 +132,7 @@ for result in results:
         class_name = detection.class_name
 ```
 
-`predict()` accepts a single image, a sequence of images (including mixed input types), or a 4-D array/tensor:
+`predict()` accepts one image, a list of images of different types, or a batch in a 4-D array or tensor.
 
 | Input | Requirements |
 |---|---|
@@ -142,7 +142,7 @@ for result in results:
 | `torch.Tensor` | CHW or BCHW, three RGB channels, `uint8` in `[0, 255]` or finite floats in `[0, 1]` |
 | Sequence | One supported single-image input per element |
 
-For example, integrate OpenCV frames or PIL images directly, without saving them to disk:
+You can pass an OpenCV frame and a PIL image in the same list. Neither needs to be written to disk.
 
 ```python
 import cv2
@@ -162,7 +162,7 @@ Images are resized/letterboxed and processed in batches of up to `batch_size`, w
 
 #### Inference options
 
-`InferenceConfig` is an immutable, validated Pydantic model. Pass it via `options=`; omit it to use the defaults:
+Pass an `InferenceConfig` to `options` to change these defaults.
 
 | Field | Default | Purpose |
 |---|---|---|
@@ -174,7 +174,7 @@ Images are resized/letterboxed and processed in batches of up to `batch_size`, w
 
 #### Detection results
 
-`DetectionResult` and `Detection` are frozen, slotted dataclasses. Each `DetectionResult` contains `image_shape` as `(height, width)` and a tuple of detections. Each `Detection` contains:
+Each `DetectionResult` holds the original `(height, width)` and a tuple of detections. Both result types are frozen, slotted dataclasses. Each detection has four fields.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -183,7 +183,7 @@ Images are resized/letterboxed and processed in batches of up to `batch_size`, w
 | `class_id` | `int` | Numeric class ID |
 | `class_name` | `str` | Class name (or numeric ID as a string if unavailable) |
 
-For application responses, convert results to ordinary dictionaries with the standard library:
+Use `asdict` if you need plain dictionaries.
 
 ```python
 from dataclasses import asdict
@@ -218,7 +218,9 @@ if training.best_model is not None:
     fine_tuned = GlassboxYOLO.from_pretrained(training.best_model, device="auto")
 ```
 
-`train()` uses the loaded model's checkpoint, device and raw/EMA weight selection (`use_ema`) to initialise a separate training run; the original inference model is not modified. Set `extra.nc` to match the number of dataset classes. The `TrainingResult` includes the completed epoch count, training loss, validation loss when available, optional best/last checkpoint paths, and additional reported metrics. Checkpoint paths are populated when saving is enabled and the corresponding checkpoints are produced. Reload the saved checkpoint to use the fine-tuned weights. For configuration-driven fine-tuning, set `"pretrained_use_ema": false` to select raw checkpoint weights instead of EMA weights. This setting is independent of `do_ema`, which controls EMA during training. Training from scratch is available via the CLI or `SimplifiedYoloPipeline` using a configuration with no pretrained checkpoint. The example uses `workers=0` for portability; when enabling worker processes on spawn-based platforms, put training entry points under an `if __name__ == "__main__":` guard.
+`train()` starts a separate run from the loaded checkpoint on the same device, using your `use_ema` choice. It leaves the original model alone. Set `extra.nc` to your class count. The result includes epochs, losses, metrics and paths to any saved checkpoints. Load one of those checkpoints to use the new weights.
+
+For config-driven training, set `pretrained_use_ema` to `false` to start from raw weights. `do_ema` controls EMA during training, not which weights you start from. To train from scratch, leave `pretrained` unset and use the CLI or `SimplifiedYoloPipeline`. The example uses `workers=0`. On platforms that spawn worker processes, put training inside a main guard before increasing `workers`.
 
 ### Validate a model
 
@@ -233,7 +235,7 @@ Validation evaluates the checkpoint on the YAML's `val` split and returns a dict
 
 ### Export to ONNX
 
-Install the export extra with `uv add 'glassbox-yolo[export]'` first. Then export the official or fine-tuned checkpoint:
+Install the export extra with `uv add 'glassbox-yolo[export]'` first. Then load the checkpoint you want to export.
 
 ```python
 from glassbox_yolo import GlassboxYOLO
@@ -262,13 +264,50 @@ The [examples directory](examples/) contains additional usage patterns. Library 
 
 ## Models
 
-Select a YOLO11 detection architecture by setting `model` to `yolo11n.yaml`, `yolo11s.yaml`, `yolo11m.yaml`, `yolo11l.yaml`, or `yolo11x.yaml`. The original `yolo11.yaml` still defaults to nano. Use the named presets for medium, large, and extra-large: they include the scale-specific C3k blocks and channel widths. You can also supply a path to your own architecture. Official pretrained weights are available for the n and s scales.
+Set `model` to `yolo11n.yaml`, `yolo11s.yaml`, `yolo11m.yaml`, `yolo11l.yaml`, `yolo11x.yaml` or the path to your own architecture. The original `yolo11.yaml` defaults to nano. Use the named presets for medium, large and extra-large so you get the right C3k blocks and channel widths. Official weights are available for nano and small.
 
 For YOLOv8 detection, set `model` to `yolov8n.yaml`, `yolov8s.yaml`, `yolov8m.yaml`, `yolov8l.yaml`, or `yolov8x.yaml`. `yolov8.yaml` defaults to nano. To train from scratch, leave `pretrained` unset; these presets do not download YOLOv8 weights.
 
+### Auxiliary branches
+
+I use `model.aux` when I want a second path through the network during training. It can be a single head, or it can grab features from the backbone and neck and pass them through its own layers. You can build a YOLOv9-style branch this way. There isn't a full YOLOv9 preset. End the branch with `Detect` or `DetectV8` because the trainer uses its last output for the aux loss.
+
+In [YOLO11n](src/glassbox_yolo/model_config/yolo11n.yaml), I kept P3/P4/P5 for the main head and used P2/P3/P4 for the aux head. Both see the same labels, but each assigns targets on its own grids. Validation and prediction use the main head's detections. ONNX export leaves the aux branch out.
+
+To try it, set `model` to `yolo11n.yaml` in your training JSON. Use `yolo11.yaml` for the same nano model without aux. If you're adding a branch to a main-only checkpoint, set `use_model_config` to `true` and `weight_loading_policy` to `partial`. This loads matching weights and lets the new layers start from scratch. The default `transfer` policy rejects missing layers.
+
+To build your own branch, start with [main-only nano](src/glassbox_yolo/model_config/yolo11.yaml). Keep its backbone and head, which take up layers 0 through 23. Add `aux` alongside `head` under `model`. Here I start at P2, downsample to P3 and join it with layer 16, then do the same at P4 with layer 19.
+
+```yaml
+model:
+  # Keep the existing backbone and head here.
+  aux:
+    - Conv:   {is_aux: true, from_idx: 2,  num_of_repeats: 1, args: [128, 3, 1]}  # 24 takes main P2
+    - Conv:   {is_aux: true, from_idx: [], from_aux_idx: -1, num_of_repeats: 1, args: [256, 3, 2]}  # 25 downsamples to P3
+    - Concat: {is_aux: true, from_idx: 16, from_aux_idx: -1, num_of_repeats: 1, args: [1]}  # 26 joins both P3 features
+    - Conv:   {is_aux: true, from_idx: [], from_aux_idx: -1, num_of_repeats: 1, args: [512, 3, 2]}  # 27 downsamples to P4
+    - Concat: {is_aux: true, from_idx: 19, from_aux_idx: -1, num_of_repeats: 1, args: [1]}  # 28 joins both P4 features
+    - Detect: {is_aux: true, from_idx: [], from_aux_idx: [24, 26, 28], num_of_repeats: 1, strides: [4, 8, 16], args: []}
+```
+
+Point `model` in your training JSON at the edited YAML. Set `is_aux` to `true` on every aux layer. `from_idx` reads from the main model and `from_aux_idx` reads from the aux branch. The numbers refer to layers in the whole model. When you use both, the main features come first. Use an empty `from_idx` if you only want aux features. `-1` takes the last output on that branch, or the input image if the branch hasn't run yet.
+
+The trainer uses `main_loss + aux_lambda * aux_loss`. These are the defaults for P2/P3/P4. If you change which features the head takes, list their strides in the same order in the model YAML and in `extra.aux_loss.strides`.
+
+```json
+{
+  "model": "yolo11n.yaml",
+  "data": "datasets/custom.yaml",
+  "aux_lambda": 0.25,
+  "extra": {"aux_loss": {"strides": [4, 8, 16]}}
+}
+```
+
+Other loss settings inherit the main head's `extra` values unless overridden in `extra.aux_loss` (for example, `topk`). During CUDA training the auxiliary head recomputes box and class branch activations during backward to reduce peak VRAM.
+
 ## Augmentation
 
-Controlled per-run via the train config:
+Set these in your training config.
 
 | Parameter | Description |
 |---|---|
@@ -294,7 +333,7 @@ Controlled per-run via the train config:
 - Resume from `last.pt` or a specific checkpoint
 - Layer freezing via `freeze`
 - Multi-scale training via `multi_scale`
-- Dataset filtering: `classes_to_ignore`, `single_class`
+- Dataset filtering with `classes_to_ignore` and `single_class`
 - ONNX export at end of training (optional)
 
 ## Training
@@ -303,7 +342,7 @@ Training configurations are JSON files; dataset definitions are YAML files. Crea
 
 ### Prepare a dataset
 
-For example, place the following files in your project:
+This example keeps the images and labels in separate folders under `datasets`.
 
 ```text
 my-vision-app/
@@ -319,7 +358,7 @@ my-vision-app/
 └── pyproject.toml
 ```
 
-Save this example as `datasets/custom.yaml` and update the class names to match your annotations:
+Save this as `datasets/custom.yaml` and replace the example class names with yours.
 
 ```yaml
 path: .
@@ -331,11 +370,13 @@ names:
   1: component
 ```
 
-Relative dataset roots are resolved against the YAML file's directory. Each image has a matching label file with the same stem, containing one object per line in YOLO format: `class_id center_x center_y width height` with normalized coordinates. Populate the image and label directories for both splits before starting training.
+Dataset paths are relative to the YAML file's directory. Give each image a label file with the same stem. Write one object per line as `class_id center_x center_y width height` using normalized coordinates. Fill in both the train and val splits before starting a run.
 
 ### Create a training configuration
 
-Save this example as `train.json`:
+The training `imgsz` sets the reference image size for initializing each detection head's classification bias. It does not fix the input dimensions at inference.
+
+Save this as `train.json`.
 
 ```json
 {
@@ -363,7 +404,7 @@ This fine-tunes the official nano checkpoint for the two example classes. Use `w
 uv run glassbox-yolo train --config train.json
 ```
 
-CLI overrides:
+You can override the JSON settings for one run from the command line.
 
 ```bash
 uv run glassbox-yolo train --config train.json \
@@ -374,13 +415,13 @@ uv run glassbox-yolo train --config train.json \
     --device cuda:0
 ```
 
-Resume the original `custom` run:
+To resume the original `custom` run, use `--resume`.
 
 ```bash
 uv run glassbox-yolo train --config train.json --resume
 ```
 
-Or resume from a specific checkpoint:
+Use `--resume-from` to pick a checkpoint yourself.
 
 ```bash
 uv run glassbox-yolo train --config train.json --resume-from runs/custom/train/weights/last.pt
@@ -390,7 +431,7 @@ uv run glassbox-yolo train --config train.json --resume-from runs/custom/train/w
 
 The official [pretrained-weights-v2 release](https://github.com/hlreicha/glassbox-yolo/releases/tag/pretrained-weights-v2)
 provides PyTorch checkpoints and ONNX exports for YOLO11n and YOLO11s, trained from scratch on COCO.
-Pass a model identifier instead of a local checkpoint path to download and cache the official PyTorch weights on first use:
+Pass the model name instead of a file path and the first run downloads and caches the PyTorch weights.
 
 ```bash
 uv run glassbox-yolo predict --weights yolo11n --source path/to/image.jpg
@@ -399,7 +440,7 @@ uv run glassbox-yolo train --config train.json --weights yolo11s
 uv run glassbox-yolo export --weights yolo11n --ema --output runs/yolo11n.onnx
 ```
 
-To prefetch assets explicitly, without starting training or inference:
+Use `download` if you just want the files.
 
 ```bash
 uv run glassbox-yolo download yolo11n
@@ -423,7 +464,7 @@ uv run glassbox-yolo download yolo11n
 GLASSBOX_YOLO_OFFLINE=1 uv run glassbox-yolo predict --weights yolo11n --source path/to/image.jpg
 ```
 
-Python API:
+You can also download the files from Python.
 
 ```python
 from glassbox_yolo import download_weights, resolve_weights
@@ -437,7 +478,7 @@ The `predict`, `val`, `train` and `export` commands expect PyTorch checkpoints; 
 An existing local file takes precedence over a bare model identifier, and local checkpoints continue to work without network access.
 `Path` objects passed to the Python resolver always refer to local files. The resume option remains local-only.
 
-Upstream-reported COCO val2017 results at image size 640, using the best PyTorch EMA weights (not a new benchmark):
+These COCO val2017 numbers come from the pretrained release. They use the best PyTorch EMA weights at image size 640.
 
 | Model | mAP50 (%) | mAP50-95 (%) |
 |---|---|---|
@@ -446,14 +487,14 @@ Upstream-reported COCO val2017 results at image size 640, using the best PyTorch
 
 The published ONNX models accept fixed FP32 RGB inputs of shape `(1, 3, 640, 640)` normalized to `[0, 1]`; outputs require NMS. ONNX exports of both are also on the release page ([pretrained_yolo11n.onnx](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v2/pretrained_yolo11n.onnx), [pretrained_yolo11s.onnx](https://github.com/hlreicha/glassbox-yolo/releases/download/pretrained-weights-v2/pretrained_yolo11s.onnx)) if you just want to run inference without training.
 
-You can also override the initial weights from the CLI. Official identifiers select the matching architecture scale (`n` or `s`). Set `"use_model_config": true` in the JSON configuration to intentionally use your own architecture instead. When supplying a local checkpoint without embedded architecture metadata, ensure the YAML scale matches the weights.
+You can pick the initial weights from the CLI. The official names select the matching scale (`n` or `s`). Set `use_model_config` to `true` to use your own architecture instead. If a local checkpoint doesn't include its architecture, make sure the YAML scale matches the weights.
 
 ```bash
 uv run glassbox-yolo train --config train.json \
     --weights yolo11s
 ```
 
-For custom datasets, set `extra.nc` to the number of classes in your dataset. The default training policy (`"weight_loading_policy": "transfer"`) permits shape mismatches only in the detection classification branch. Use `"strict"` to require an exact match, or explicitly opt into `"partial"` when intentionally transferring between different architectures. Missing backbone tensors are rejected by strict and transfer loading.
+For custom datasets, set `extra.nc` to your class count. The default `transfer` policy allows shape mismatches only in the detection head's classification branch. Use `strict` for an exact match or `partial` to load only matching tensors when changing architectures. Both `strict` and `transfer` reject missing backbone weights.
 
 ## Training configuration reference
 
@@ -490,38 +531,38 @@ An expanded example including optimizer, augmentation and export settings. This 
 
 ## Validation
 
-Evaluate a checkpoint (loss, precision, recall, mAP50, mAP50-95) with the same code used during training:
+Run `val` to get loss, precision, recall, mAP50 and mAP50-95. It uses the same validator as training.
 
 ```bash
 uv run glassbox-yolo val --weights runs/custom/train/weights/best.pt \
     --data datasets/custom.yaml --per-class
 ```
 
-The dataset YAML only needs a `val` split for validation. Other options: `--batch`, `--imgsz`, `--device`, `--workers`, `--json <file>` and `--no-ema` (use the raw weights instead of the EMA weights).
+The dataset YAML only needs a `val` split. Set `--batch`, `--imgsz`, `--device` or `--workers` to change how validation runs. Use `--json <file>` to save metrics or `--no-ema` to evaluate raw weights.
 
 ## Predict
 
-Run a checkpoint on an image or a folder of images. Annotated copies are written to `--output`:
+Pass an image or a folder to `--source`. The command saves annotated copies under `--output`.
 
 ```bash
 uv run glassbox-yolo predict --weights yolo11n \
     --source path/to/images --output runs/predict/exp --conf 0.25
 ```
 
-Other options: `--iou`, `--imgsz`, `--max-det`, `--device`, `--no-ema` and `--save-txt` (YOLO-format label files with a confidence column).
+Use `--save-txt` for YOLO labels with a confidence column. You can also set `--iou`, `--imgsz`, `--max-det`, `--device` and `--no-ema`.
 
 Both commands rebuild the model from the checkpoint. The model scale (n/s/m/l/x) is detected from the weights when using the bundled multi-scale architecture.
 
 ## Export
 
-Install the `export` extra (`uv add 'glassbox-yolo[export]'`) for ONNX export. ONNX export runs automatically at the end of training if `export_onnx` is `true` (default). Set it to `false` when training without the export dependencies. To export a checkpoint manually:
+Install the export extra with `uv add 'glassbox-yolo[export]'`. Training exports to ONNX by default. Set `export_onnx` to `false` if you don't need it. You can also export a checkpoint yourself.
 
 ```bash
 uv run glassbox-yolo export --weights runs/custom/train/weights/best.pt \
     --ema --output runs/custom/model.onnx
 ```
 
-To export using the settings saved with a training run:
+Pass the saved training config to reuse that run's settings.
 
 ```bash
 uv run glassbox-yolo export --config runs/custom/train/training_config.json

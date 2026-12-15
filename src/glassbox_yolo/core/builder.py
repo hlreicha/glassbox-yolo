@@ -64,22 +64,19 @@ def round_repeats(value: int, depth_multiple: float) -> int:
     return max(int(round(value * depth_multiple)), 1)
 
 
-def get_channel(index: int, channels: List[int]) -> int:
-    if index == -1:
-        if not channels:
-            raise IndexError("Channel list is empty when resolving -1")
-        return channels[-1]
-    if index < 0:
-        # support negative indices other than -1 (e.g., -2, -3)
-        if len(channels) + index < 0:
-            raise IndexError(f"Channel index {index} out of range for channels list of size {len(channels)}")
-        return channels[index]
-    if index >= len(channels):
-        raise IndexError(f"Channel index {index} out of range for channels list of size {len(channels)}")
-    return channels[index]
+def _source_indices(refs: int | list[int], i: int, widths: dict[int, int], field: str) -> list[int]:
+    indices = []
+    for ref in refs if isinstance(refs, list) else [refs]:
+        idx = i + ref if ref < -1 else ref
+        if (ref < -1 and idx < 0) or idx not in widths:
+            raise ValueError(f"Layer {i}: {field}={ref} does not reference an available output on this branch")
+        indices.append(idx)
+    return indices
 
 
-def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList, List[int]]:
+def parse_model(
+    cfg: Dict[str, Any], ch: List[int] | int, *, img_size: int = 640, export: bool = False
+) -> Tuple[nn.ModuleList, List[int]]:
     yaml = deepcopy(cfg)
     layers: List[nn.Module] = []
     save: List[int] = []
@@ -110,6 +107,8 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
         channels = [int(ch)]
     if not channels:
         raise ValueError("At least one input channel must be provided")
+    main_widths = {-1: channels[-1]}
+    aux_widths = {-1: channels[-1]}
 
     model_config = yaml.get("model", {})
     if not model_config:
@@ -124,18 +123,27 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
         from_idx = module_dict[module_name]["from_idx"]
         num_of_repeats = module_dict[module_name]["num_of_repeats"]
         args = module_dict[module_name]["args"]
-
+        is_aux = module_dict[module_name].get("is_aux", None)
+        if is_aux and export:
+            continue
         module_cls = _resolve_module(module_name)
         args = deepcopy(args)
         args = [None if isinstance(a, str) and a.lower() == "none" else a for a in args]
 
-        f = from_idx if isinstance(from_idx, list) else [from_idx]
+        f = _source_indices(from_idx, i, main_widths, "from_idx")
+        aux_refs = module_dict[module_name].get("from_aux_idx", [])
+        if aux_refs != [] and not is_aux:
+            raise ValueError(f"Layer {i}: from_aux_idx is only supported on auxiliary layers")
+        aux_f = _source_indices(aux_refs, i, aux_widths, "from_aux_idx")
+        widths = [main_widths[j] for j in f] + [aux_widths[j] for j in aux_f]
+        if not widths or (len(widths) > 1 and module_cls not in {Concat, Detect, DetectV8}):
+            raise ValueError(f"Layer {i}: {module_name} cannot take {len(widths)} input tensors")
         num_of_repeats = round_repeats(int(num_of_repeats), depth_multiple)
 
         out_channels: int | None = None
 
         if module_cls in {Conv, SPPF, C2f, C3k, C3k2, C2PSA}:
-            in_channels = get_channel(f[0], channels)
+            in_channels = widths[0]
             out = round_channels(int(args[0]), width_multiple, max_channels)
             args = [in_channels, out, *args[1:]]
             if module_cls in {C2f, C3k, C3k2, C2PSA}:
@@ -143,16 +151,17 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
                 num_of_repeats = 1
             out_channels = out
         elif module_cls is Concat:
-            out_channels = sum(get_channel(x, channels) for x in f)
+            out_channels = sum(widths)
         elif module_cls in {Detect, DetectV8}:
-            ch_list = [get_channel(x, channels) for x in f]
-            args = [yaml.get("number_of_classes"), ch_list]
+            args = [yaml.get("number_of_classes"), widths, img_size]
+            if is_aux:
+                args.append(module_dict[module_name].get("strides", [8, 16, 32]))
             out_channels = yaml.get("number_of_classes", 80) + 5
         elif module_cls is nn.Upsample:
             args = [*args]
-            out_channels = get_channel(f[0], channels)
+            out_channels = widths[0]
         else:
-            in_channels = get_channel(f[0], channels)
+            in_channels = widths[0]
             args = [in_channels, *args]
             if hasattr(module_cls, "__name__") and module_cls.__name__ == "BatchNorm2d":
                 out_channels = in_channels
@@ -165,19 +174,18 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
             module = module_cls(*args)
 
         module.i = i
-        module.f = from_idx
+        module.f = f if isinstance(from_idx, list) else f[0]
+        module.aux_f = aux_f
         module.type = module.__class__.__name__
         module.n_channels = out_channels
+        module.is_aux = is_aux
 
         layers.append(module)
-        if i == 0 and len(channels) == 1:
-            channels = []
         if out_channels is None:
             raise ValueError(f"Could not determine output channels for layer {i} ({module_name})")
-        channels.append(out_channels)
+        branch_widths = aux_widths if is_aux else main_widths
+        branch_widths[i] = branch_widths[-1] = out_channels
 
-        for x in f if isinstance(f, list) else [f]:
-            if x != -1 and i > 0:
-                save.append(x % i)
+        save.extend(j for j in f + aux_f if j != -1)
 
     return nn.ModuleList(layers), sorted(set(save))

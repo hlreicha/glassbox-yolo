@@ -54,8 +54,25 @@ class Trainer:
         self.config = config
         self.device = self._resolve_device(config.device)
         self.model.to(self.device)
+        self.has_aux = getattr(model, "has_aux", False)
+
+        if self.has_aux:
+            aux_loss_config = config.aux_loss_config
+            self.aux_loss_fn = DetectionLoss(
+                model=model,
+                img_size=(config.imgsz, config.imgsz),
+                number_of_classes=getattr(model, "nc", config.extra.get("nc", 80)),
+                reg_max=aux_loss_config.reg_max,
+                strides=torch.tensor(aux_loss_config.strides, device=self.device),
+                box_gain=aux_loss_config.box_gain,
+                cls_gain=aux_loss_config.cls_gain,
+                dfl_gain=aux_loss_config.dfl_gain,
+                topk=aux_loss_config.topk,
+                expand_small_boxes=aux_loss_config.expand_small_boxes,
+            )
 
         loss_config = config.loss_config
+
         self.loss_fn = DetectionLoss(
             model=model,
             img_size=(config.imgsz, config.imgsz),
@@ -68,6 +85,7 @@ class Trainer:
             topk=loss_config.topk,
             expand_small_boxes=loss_config.expand_small_boxes,
         )
+
 
         self.ema = EMAModel(self.model, do_ema=config.do_ema, alpha=config.ema_decay, tau=config.ema_tau)
 
@@ -183,9 +201,10 @@ class Trainer:
         log_info("Resumed %s at epoch %d", path, start_epoch)
         return start_epoch
 
-    def _train_epoch(self, epoch: int, num_batches: int, num_warmups: int) -> torch.Tensor | None:
+    def _train_epoch(self, epoch: int, num_batches: int, num_warmups: int) -> tuple[torch.Tensor | None, torch.Tensor | None]:
         """Run training batches for one epoch and update EMA metadata."""
         running_loss = None
+        aux_running_loss = None
         self.model.train()
         self.optimizer.zero_grad(set_to_none=True)
         accum = self.accumulate
@@ -202,6 +221,8 @@ class Trainer:
             targets = batch["targets"].to(self.device, non_blocking=True)
             # Keep loss's img_size in sync with the actual input H/W (matters when multi_scale changes it).
             self.loss_fn.img_size = torch.tensor(images.shape[2:], dtype=torch.float, device=self.device)
+            if self.has_aux:
+                self.aux_loss_fn.img_size = torch.tensor(images.shape[2:], dtype=torch.float, device=self.device)
 
             num_iterations = step + num_batches * epoch
             if num_iterations <= num_warmups:
@@ -220,7 +241,13 @@ class Trainer:
 
             with torch.amp.autocast(self.device.type, enabled=self.device.type == "cuda"):
                 outputs = self.model(images)
+                if self.has_aux:
+                    outputs, aux_outputs = outputs
                 loss, loss_items = self.loss_fn(outputs, targets)
+                if self.has_aux:
+                    aux_loss, aux_loss_items = self.aux_loss_fn(aux_outputs, targets)
+                    loss = loss + self.config.aux_lambda * aux_loss
+
 
             self._scaler.scale(loss).backward()
             should_step = num_iterations - self._last_optimized_step >= accum
@@ -232,8 +259,10 @@ class Trainer:
                 self._scaler.update()
                 self.optimizer.zero_grad(set_to_none=True)
                 self.ema.update(self.model)
-
             running_loss = (running_loss * step + loss_items) / (step + 1) if running_loss is not None else loss_items
+            if self.has_aux:
+                aux_running_loss = (aux_running_loss * step + aux_loss_items) / (step + 1) if aux_running_loss is not None else aux_loss_items
+
             pbar.set_postfix(
                 loss=f"{float(running_loss.sum()):.4f}",
                 lr=f"{self.optimizer.param_groups[0]['lr']:.2e}",
@@ -241,7 +270,7 @@ class Trainer:
 
         self.ema.update_attribute(self.model, include=["yaml", "nc", "args", "names", "stride", "class_weights"])
 
-        return running_loss
+        return running_loss,aux_running_loss
 
     def fit(self) -> Dict[str, float | int | str]:
         """Train the detector, persist checkpoints, and return run metrics."""
@@ -266,7 +295,7 @@ class Trainer:
                 log_info("Closing mosaic augmentation for the last %d epochs.", close_mosaic)
                 self._close_mosaic()
 
-            avg_train_loss = self._train_epoch(epoch, num_batches, num_warmups)
+            avg_train_loss, avg_aux_train_loss = self._train_epoch(epoch, num_batches, num_warmups)
             epochs_trained = epoch + 1
 
             if self.config.validate and self.val_loader is not None and epoch >= self.config.warmup_epochs:
@@ -281,9 +310,18 @@ class Trainer:
                 if isinstance(avg_train_loss, torch.Tensor)
                 else float(avg_train_loss or 0.0)
             )
+            if avg_aux_train_loss is not None:
+                aux_train_loss_scalar = (
+                    float(avg_aux_train_loss.sum())
+                    if isinstance(avg_aux_train_loss, torch.Tensor)
+                    else float(avg_aux_train_loss or 0.0)
+                )
+            else:
+                aux_train_loss_scalar = 0.0
             current_metrics = {
                 "epoch": epoch + 1,
                 "train_loss": train_loss_scalar,
+                "aux_train_loss": aux_train_loss_scalar,
                 **val_metrics,
             }
 
@@ -414,6 +452,8 @@ class Trainer:
 
                 with torch.amp.autocast(self.device.type, enabled=self.device.type == "cuda"):
                     outputs = model(images)
+                    if self.has_aux:
+                        outputs = outputs[0]
                     raw_outputs = outputs[1] if isinstance(outputs, (tuple, list)) else outputs
                     _, loss_items = self.loss_fn(raw_outputs, targets)
 
