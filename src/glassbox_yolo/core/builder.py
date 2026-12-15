@@ -9,22 +9,26 @@ from .logger import log_warning
 from .modules import (
     C2PSA,
     SPPF,
+    C2f,
     C3k,
     C3k2,
     Concat,
     Conv,
     Detect,
+    DetectV8,
 )
 from .utils import make_divisible
 
 MODULE_REGISTRY = {
     "Conv": Conv,
+    "C2f": C2f,
     "C3k": C3k,
     "C3k2": C3k2,
     "SPPF": SPPF,
     "C2PSA": C2PSA,
     "Concat": Concat,
     "Detect": Detect,
+    "DetectV8": DetectV8,
 }
 
 
@@ -130,17 +134,17 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
 
         out_channels: int | None = None
 
-        if module_cls in {Conv, SPPF, C3k, C3k2, C2PSA}:
+        if module_cls in {Conv, SPPF, C2f, C3k, C3k2, C2PSA}:
             in_channels = get_channel(f[0], channels)
             out = round_channels(int(args[0]), width_multiple, max_channels)
             args = [in_channels, out, *args[1:]]
-            if module_cls in {C3k, C3k2, C2PSA}:
+            if module_cls in {C2f, C3k, C3k2, C2PSA}:
                 args.insert(2, num_of_repeats)
                 num_of_repeats = 1
             out_channels = out
         elif module_cls is Concat:
             out_channels = sum(get_channel(x, channels) for x in f)
-        elif module_cls is Detect:
+        elif module_cls in {Detect, DetectV8}:
             ch_list = [get_channel(x, channels) for x in f]
             args = [yaml.get("number_of_classes"), ch_list]
             out_channels = yaml.get("number_of_classes", 80) + 5
@@ -155,7 +159,7 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int) -> Tuple[nn.ModuleList
             else:
                 out_channels = in_channels
 
-        if num_of_repeats > 1 and module_cls not in {Concat, Detect}:
+        if num_of_repeats > 1 and module_cls not in {Concat, Detect, DetectV8}:
             module = nn.Sequential(*(module_cls(*args) for _ in range(num_of_repeats)))
         else:
             module = module_cls(*args)
