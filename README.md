@@ -262,7 +262,7 @@ The [examples directory](examples/) contains additional usage patterns. Library 
 
 ## Models
 
-The model architecture is defined by a YAML configuration. The installed package includes `yolo11.yaml`, supporting the n/s/m/l/x scales through its `scale` field. Refer to it by filename in a training configuration, or supply a path to your own architecture. Official pretrained weights are available for the n and s scales.
+Select a YOLO11 detection architecture by setting `model` to `yolo11n.yaml`, `yolo11s.yaml`, `yolo11m.yaml`, `yolo11l.yaml`, or `yolo11x.yaml`. The original `yolo11.yaml` still defaults to nano. Use the named presets for medium, large, and extra-large: they include the scale-specific C3k blocks and channel widths. You can also supply a path to your own architecture. Official pretrained weights are available for the n and s scales.
 
 ## Augmentation
 
