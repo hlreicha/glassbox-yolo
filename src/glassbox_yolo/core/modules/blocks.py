@@ -187,9 +187,7 @@ class C2f(nn.Module):
         c_ = int(out_channels * expansion)
         self.cv1 = Conv(in_channels, 2 * c_, 1)
         self.cv2 = Conv((2 + repeats) * c_, out_channels, 1)
-        self.m = nn.Sequential(
-            *(Bottleneck(c_, c_, shortcut, groups, (3, 3), expansion=1.0) for _ in range(repeats))
-        )
+        self.m = nn.Sequential(*(Bottleneck(c_, c_, shortcut, groups, (3, 3), expansion=1.0) for _ in range(repeats)))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         features = list(self.cv1(x).chunk(2, dim=1))
