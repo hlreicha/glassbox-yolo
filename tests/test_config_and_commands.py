@@ -117,10 +117,14 @@ def test_training_checkpoint_roundtrip(tiny_config: SimplifiedConfig, tmp_path: 
 
 
 def test_aux_loss_overrides_are_independent() -> None:
-    config = load_config({
-        "model": "yolo11n.yaml", "data": "data.yaml", "training": {"aux_lambda": 0.4},
-        "extra": {"box_gain": 7.5, "aux_loss": {"topk": 3}},
-    })
+    config = load_config(
+        {
+            "model": "yolo11n.yaml",
+            "data": "data.yaml",
+            "training": {"aux_lambda": 0.4},
+            "extra": {"box_gain": 7.5, "aux_loss": {"topk": 3}},
+        }
+    )
     assert config.aux_lambda == 0.4
     assert config.aux_loss_config.box_gain == config.loss_config.box_gain
     assert config.aux_loss_config.strides == (4, 8, 16)

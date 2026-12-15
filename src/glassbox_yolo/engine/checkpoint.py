@@ -37,7 +37,11 @@ def _matches(model: torch.nn.Module, state_dict: dict[str, torch.Tensor], *, exp
 
 
 def load_model_from_checkpoint(
-    weights: str | Path, device: str = "cpu", use_ema: bool = True, model_cfg: str | Path | None = None, export: bool = False,
+    weights: str | Path,
+    device: str = "cpu",
+    use_ema: bool = True,
+    model_cfg: str | Path | None = None,
+    export: bool = False,
 ) -> LoadedModel:
     """Rebuild a trained model from a trainer checkpoint.
 
@@ -45,11 +49,19 @@ def load_model_from_checkpoint(
     configured scale first, followed by other scales until the weights fit.
     """
     ckpt = load_checkpoint_file(resolve_weights(weights))
-    return restore_checkpoint_model(ckpt, source=str(weights), device=device, use_ema=use_ema, model_cfg=model_cfg, export=export)
+    return restore_checkpoint_model(
+        ckpt, source=str(weights), device=device, use_ema=use_ema, model_cfg=model_cfg, export=export
+    )
 
 
 def restore_checkpoint_model(
-    ckpt: Any, *, source: str, device: str = "cpu", use_ema: bool = True, model_cfg: str | Path | None = None, export: bool = False
+    ckpt: Any,
+    *,
+    source: str,
+    device: str = "cpu",
+    use_ema: bool = True,
+    model_cfg: str | Path | None = None,
+    export: bool = False,
 ) -> LoadedModel:
     """Reconstruct a detector from an already deserialized trainer checkpoint."""
     if not isinstance(ckpt, dict) or "config" not in ckpt:

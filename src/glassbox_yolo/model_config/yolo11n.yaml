@@ -14,7 +14,7 @@ model:
     - C3k2: {from_idx: -1, num_of_repeats: 2, args: [256, False, 0.25]} # 2
     - Conv: {from_idx: -1, num_of_repeats: 1, args: [256, 3, 2]} # 3
     - C3k2: {from_idx: -1, num_of_repeats: 2, args: [512, False, 0.25]} # 4
-    - Conv: {from_idx: -1, num_of_repeats: 1, args: [512, 3, 2]} # 5  
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [512, 3, 2]} # 5
     - C3k2: {from_idx: -1, num_of_repeats: 2, args: [512, True]} # 6
     - Conv: {from_idx: -1, num_of_repeats: 1, args: [1024, 3, 2]} # 7
     - C3k2: {from_idx: -1, num_of_repeats: 2, args: [1024, True]} # 8
@@ -27,7 +27,7 @@ model:
     - nn.Upsample: {from_idx: -1, num_of_repeats: 1, args: [None, 2, "nearest"]} # 14
     - Concat: {from_idx: [-1, 4], num_of_repeats: 1, args: [1]} # 15
     - C3k2: {from_idx: -1, num_of_repeats: 2, args: [256, False]} # 16
-    - Conv: {from_idx: -1, num_of_repeats: 1, args: [256, 3, 2]} # 17   
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [256, 3, 2]} # 17
     - Concat: {from_idx: [-1, 13], num_of_repeats: 1, args: [1]} # 18
     - C3k2: {from_idx: -1, num_of_repeats: 2, args: [512, False]} # 19
     - Conv: {from_idx: -1, num_of_repeats: 1, args: [512, 3, 2]} # 20
@@ -38,4 +38,3 @@ model:
 
   aux:
     - Detect: {from_aux_idx: [], from_idx: [2, 16, 19], num_of_repeats: 1, is_aux: True, strides: [4, 8, 16], args: []}
-

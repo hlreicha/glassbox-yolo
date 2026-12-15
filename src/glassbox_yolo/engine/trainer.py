@@ -86,7 +86,6 @@ class Trainer:
             expand_small_boxes=loss_config.expand_small_boxes,
         )
 
-
         self.ema = EMAModel(self.model, do_ema=config.do_ema, alpha=config.ema_decay, tau=config.ema_tau)
 
         self._freeze_layers()
@@ -201,7 +200,9 @@ class Trainer:
         log_info("Resumed %s at epoch %d", path, start_epoch)
         return start_epoch
 
-    def _train_epoch(self, epoch: int, num_batches: int, num_warmups: int) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+    def _train_epoch(
+        self, epoch: int, num_batches: int, num_warmups: int
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
         """Run training batches for one epoch and update EMA metadata."""
         running_loss = None
         aux_running_loss = None
@@ -248,7 +249,6 @@ class Trainer:
                     aux_loss, aux_loss_items = self.aux_loss_fn(aux_outputs, targets)
                     loss = loss + self.config.aux_lambda * aux_loss
 
-
             self._scaler.scale(loss).backward()
             should_step = num_iterations - self._last_optimized_step >= accum
             if should_step:
@@ -261,7 +261,11 @@ class Trainer:
                 self.ema.update(self.model)
             running_loss = (running_loss * step + loss_items) / (step + 1) if running_loss is not None else loss_items
             if self.has_aux:
-                aux_running_loss = (aux_running_loss * step + aux_loss_items) / (step + 1) if aux_running_loss is not None else aux_loss_items
+                aux_running_loss = (
+                    (aux_running_loss * step + aux_loss_items) / (step + 1)
+                    if aux_running_loss is not None
+                    else aux_loss_items
+                )
 
             pbar.set_postfix(
                 loss=f"{float(running_loss.sum()):.4f}",
@@ -270,7 +274,7 @@ class Trainer:
 
         self.ema.update_attribute(self.model, include=["yaml", "nc", "args", "names", "stride", "class_weights"])
 
-        return running_loss,aux_running_loss
+        return running_loss, aux_running_loss
 
     def fit(self) -> Dict[str, float | int | str]:
         """Train the detector, persist checkpoints, and return run metrics."""

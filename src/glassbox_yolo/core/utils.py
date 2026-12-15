@@ -78,7 +78,7 @@ def load_checkpoint_file(path: str | Path, *, trusted: bool = False) -> Any:
                 legacy.config = current_config
                 sys.modules[name] = legacy
                 sys.modules[f"{name}.config"] = current_config
-        checkpoint = torch.load(path, map_location="cpu", weights_only=False)  # noqa: S614
+        checkpoint = torch.load(path, map_location="cpu", weights_only=False)
     else:
         with torch.serialization.safe_globals(aliases):
             checkpoint = torch.load(path, map_location="cpu", weights_only=True)

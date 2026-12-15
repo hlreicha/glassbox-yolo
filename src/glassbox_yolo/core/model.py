@@ -16,7 +16,13 @@ class SimplifiedDetectionModel(nn.Module):
     """Build a YOLO detector from an architecture definition."""
 
     def __init__(
-        self, cfg: str | Path | dict[str, Any], ch: int = 3, number_of_classes: int | None = None, *, img_size: int = 640, export: bool = False
+        self,
+        cfg: str | Path | dict[str, Any],
+        ch: int = 3,
+        number_of_classes: int | None = None,
+        *,
+        img_size: int = 640,
+        export: bool = False,
     ) -> None:
         super().__init__()
         self.yaml = yaml_load(cfg) if not isinstance(cfg, dict) else deepcopy(cfg)

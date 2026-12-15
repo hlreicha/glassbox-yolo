@@ -74,15 +74,19 @@ def test_configured_image_size_initializes_main_and_aux_biases(tiny_config) -> N
 
 
 def test_mixed_main_and_aux_sources_use_matching_channels_and_tensors() -> None:
-    cfg = {"scale": "n", "number_of_classes": 80, "model": {
-        "backbone": [{"Conv": {"from_idx": -1, "num_of_repeats": 1, "args": [8, 1]}}],
-        "aux": [
-            {"Conv": {"from_idx": 0, "is_aux": True, "num_of_repeats": 1, "args": [16, 1]}},
-            {"Concat": {"from_idx": -1, "from_aux_idx": -1, "is_aux": True, "num_of_repeats": 1, "args": [1]}},
-            {"Conv": {"from_idx": [], "from_aux_idx": 2, "is_aux": True, "num_of_repeats": 1, "args": [32, 1]}},
-            {"Detect": {"from_idx": [0], "from_aux_idx": [1, -1], "is_aux": True, "num_of_repeats": 1, "args": []}},
-        ],
-    }}
+    cfg = {
+        "scale": "n",
+        "number_of_classes": 80,
+        "model": {
+            "backbone": [{"Conv": {"from_idx": -1, "num_of_repeats": 1, "args": [8, 1]}}],
+            "aux": [
+                {"Conv": {"from_idx": 0, "is_aux": True, "num_of_repeats": 1, "args": [16, 1]}},
+                {"Concat": {"from_idx": -1, "from_aux_idx": -1, "is_aux": True, "num_of_repeats": 1, "args": [1]}},
+                {"Conv": {"from_idx": [], "from_aux_idx": 2, "is_aux": True, "num_of_repeats": 1, "args": [32, 1]}},
+                {"Detect": {"from_idx": [0], "from_aux_idx": [1, -1], "is_aux": True, "num_of_repeats": 1, "args": []}},
+            ],
+        },
+    }
     model = SimplifiedDetectionModel(cfg).train()
     main, aux = model(torch.rand(2, 3, 8, 8))
     assert main.shape == (2, 8, 8, 8)
@@ -103,12 +107,14 @@ def test_aux_checkpoint_preserves_gradients_and_batchnorm() -> None:
             outputs = head(inputs.copy())
             loss = sum(out.float().square().mean() for out in outputs)
         loss.backward()
-        results.append((
-            [out.detach() for out in outputs],
-            [x.grad for x in inputs],
-            [p.grad for p in head.parameters()],
-            list(head.buffers()),
-        ))
+        results.append(
+            (
+                [out.detach() for out in outputs],
+                [x.grad for x in inputs],
+                [p.grad for p in head.parameters()],
+                list(head.buffers()),
+            )
+        )
     torch.testing.assert_close(results[1], results[0])
 
 
