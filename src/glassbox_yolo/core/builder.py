@@ -74,7 +74,9 @@ def _source_indices(refs: int | list[int], i: int, widths: dict[int, int], field
     return indices
 
 
-def parse_model(cfg: Dict[str, Any], ch: List[int] | int, *, img_size: int = 640, export: bool = False) -> Tuple[nn.ModuleList, List[int]]:
+def parse_model(
+    cfg: Dict[str, Any], ch: List[int] | int, *, img_size: int = 640, export: bool = False
+) -> Tuple[nn.ModuleList, List[int]]:
     yaml = deepcopy(cfg)
     layers: List[nn.Module] = []
     save: List[int] = []
@@ -122,8 +124,7 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int, *, img_size: int = 640
         num_of_repeats = module_dict[module_name]["num_of_repeats"]
         args = module_dict[module_name]["args"]
         is_aux = module_dict[module_name].get("is_aux", None)
-        print(f"Layer {i}: is_aux={is_aux}, export={export}")
-        if is_aux == True and export == True:
+        if is_aux and export:
             continue
         module_cls = _resolve_module(module_name)
         args = deepcopy(args)
@@ -140,7 +141,7 @@ def parse_model(cfg: Dict[str, Any], ch: List[int] | int, *, img_size: int = 640
         num_of_repeats = round_repeats(int(num_of_repeats), depth_multiple)
 
         out_channels: int | None = None
-        
+
         if module_cls in {Conv, SPPF, C2f, C3k, C3k2, C2PSA}:
             in_channels = widths[0]
             out = round_channels(int(args[0]), width_multiple, max_channels)
