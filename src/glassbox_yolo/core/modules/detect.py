@@ -54,18 +54,18 @@ class Detect(nn.Module):
             for c in channels
         )
         self.class_conv = nn.ModuleList(
-            nn.Sequential(
-                nn.Sequential(DWConv(c, c, 3), Conv(c, class_conv_channels, 1)),
-                nn.Sequential(
-                    DWConv(class_conv_channels, class_conv_channels, 3),
-                    Conv(class_conv_channels, class_conv_channels, 1),
-                ),
-                nn.Conv2d(class_conv_channels, self.number_classes, 1),
-            )
-            for c in channels
+            self._classification_branch(c, class_conv_channels, number_classes) for c in channels
         )
 
         self.dfl = DFL(self.reg_max)
+
+    @staticmethod
+    def _classification_branch(c: int, hidden: int, nc: int) -> nn.Sequential:
+        return nn.Sequential(
+            nn.Sequential(DWConv(c, c, 3), Conv(c, hidden, 1)),
+            nn.Sequential(DWConv(hidden, hidden, 3), Conv(hidden, hidden, 1)),
+            nn.Conv2d(hidden, nc, 1),
+        )
 
     def forward(self, xs: List[torch.Tensor]) -> List[torch.Tensor]:
         for i in range(self.len_of_channels):
@@ -93,3 +93,9 @@ class Detect(nn.Module):
         for bbox_conv, class_conv, stride in zip(self.bbox_conv, self.class_conv, self.stride):
             bbox_conv[-1].bias.data[:] = 1.0
             class_conv[-1].bias.data[:] = math.log(5 / self.number_classes / (self.img_size / stride) ** 2)
+
+
+class DetectV8(Detect):
+    @staticmethod
+    def _classification_branch(c: int, hidden: int, nc: int) -> nn.Sequential:
+        return nn.Sequential(Conv(c, hidden, 3), Conv(hidden, hidden, 3), nn.Conv2d(hidden, nc, 1))

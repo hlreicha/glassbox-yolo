@@ -264,6 +264,8 @@ The [examples directory](examples/) contains additional usage patterns. Library 
 
 Select a YOLO11 detection architecture by setting `model` to `yolo11n.yaml`, `yolo11s.yaml`, `yolo11m.yaml`, `yolo11l.yaml`, or `yolo11x.yaml`. The original `yolo11.yaml` still defaults to nano. Use the named presets for medium, large, and extra-large: they include the scale-specific C3k blocks and channel widths. You can also supply a path to your own architecture. Official pretrained weights are available for the n and s scales.
 
+For YOLOv8 detection, set `model` to `yolov8n.yaml`, `yolov8s.yaml`, `yolov8m.yaml`, `yolov8l.yaml`, or `yolov8x.yaml`. `yolov8.yaml` defaults to nano. To train from scratch, leave `pretrained` unset; these presets do not download YOLOv8 weights.
+
 ## Augmentation
 
 Controlled per-run via the train config:

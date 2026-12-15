@@ -25,6 +25,20 @@ def test_parameter_count_matches_official_yolo11(scale) -> None:
     assert params == OFFICIAL_PARAMS[scale]
 
 
+@pytest.mark.parametrize(
+    ("scale", "expected_params"),
+    [("n", 3_157_200), ("s", 11_166_560), ("m", 25_902_640), ("l", 43_691_520), ("x", 68_229_648)],
+)
+def test_yolov8_detection_presets(tiny_config, scale, expected_params) -> None:
+    tiny_config.model = f"yolov8{scale}.yaml"
+    tiny_config.extra["nc"] = 80
+    model = build_model(tiny_config).eval()
+    with torch.inference_mode():
+        decoded, _ = model(torch.zeros(1, 3, 64, 64))
+    assert sum(p.numel() for p in model.parameters()) == expected_params
+    assert decoded.shape == (1, 84, 84)
+
+
 def test_small_training_config_builds_small_model_from_scratch(tiny_config) -> None:
     tiny_config.model = str(MODEL_YAML.with_name("yolo11s.yaml"))
     tiny_config.extra["nc"] = 80
