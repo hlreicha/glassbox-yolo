@@ -80,7 +80,7 @@ def export_onnx(
         resolved_output.parent.name == RELEASE_TAG and resolved_output.name in official_names
     ):
         raise ValueError("Choose an output outside the official pretrained weight cache and input checkpoint.")
-    loaded = load_model_from_checkpoint(checkpoint, use_ema=use_ema, model_cfg=model_cfg)
+    loaded = load_model_from_checkpoint(checkpoint, use_ema=use_ema, model_cfg=model_cfg, export = True)
     model, config = loaded.model, loaded.config
     imgsz = imgsz if imgsz is not None else config.imgsz
     key = loaded.weights_key

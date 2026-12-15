@@ -1,4 +1,5 @@
 import copy
+import math
 
 import pytest
 import torch
@@ -58,6 +59,34 @@ def test_train_mode_returns_one_feature_map_per_stride() -> None:
     outs = model(torch.zeros(2, 3, 64, 64))
     no = 4 + 16 * 4
     assert [tuple(o.shape) for o in outs] == [(2, no, 8, 8), (2, no, 4, 4), (2, no, 2, 2)]
+
+
+def test_configured_image_size_initializes_main_and_aux_biases(tiny_config) -> None:
+    tiny_config.model = str(MODEL_YAML.with_name("yolo11n.yaml"))
+    tiny_config.imgsz = 320
+    model = build_model(tiny_config)
+    for head, strides in zip(model.model[-2:], ([8, 16, 32], [4, 8, 16]), strict=True):
+        for branch, stride in zip(head.class_conv, strides, strict=True):
+            bias = branch[-1].bias
+            expected = math.log(5 / model.nc / (320 / stride) ** 2)
+            torch.testing.assert_close(bias, torch.full_like(bias, expected))
+
+
+def test_mixed_main_and_aux_sources_use_matching_channels_and_tensors() -> None:
+    cfg = {"scale": "n", "number_of_classes": 80, "model": {
+        "backbone": [{"Conv": {"from_idx": -1, "num_of_repeats": 1, "args": [8, 1]}}],
+        "aux": [
+            {"Conv": {"from_idx": 0, "is_aux": True, "num_of_repeats": 1, "args": [16, 1]}},
+            {"Concat": {"from_idx": -1, "from_aux_idx": -1, "is_aux": True, "num_of_repeats": 1, "args": [1]}},
+            {"Conv": {"from_idx": [], "from_aux_idx": 2, "is_aux": True, "num_of_repeats": 1, "args": [32, 1]}},
+            {"Detect": {"from_idx": [0], "from_aux_idx": [1, -1], "is_aux": True, "num_of_repeats": 1, "args": []}},
+        ],
+    }}
+    model = SimplifiedDetectionModel(cfg).train()
+    main, aux = model(torch.rand(2, 3, 8, 8))
+    assert main.shape == (2, 8, 8, 8)
+    assert [t.shape for t in aux] == [(2, 144, 8, 8)] * 3
+    assert model.save == [0, 1, 2]
 
 
 def test_eval_mode_returns_decoded_boxes_and_scores() -> None:

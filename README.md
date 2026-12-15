@@ -266,6 +266,15 @@ Select a YOLO11 detection architecture by setting `model` to `yolo11n.yaml`, `yo
 
 For YOLOv8 detection, set `model` to `yolov8n.yaml`, `yolov8s.yaml`, `yolov8m.yaml`, `yolov8l.yaml`, or `yolov8x.yaml`. `yolov8.yaml` defaults to nano. To train from scratch, leave `pretrained` unset; these presets do not download YOLOv8 weights.
 
+For auxiliary layers marked `is_aux: true`, `from_idx` reads main outputs and `from_aux_idx` reads auxiliary outputs, in that order. Both use global layer numbers. In either field, `-1` means the latest output on that branch (the input image before the branch has run). Use `from_idx: []` for an auxiliary-only input.
+
+An auxiliary detection head trains on the same labels with its own assignment.
+The total loss is `main_loss + aux_lambda * aux_loss` (`aux_lambda` defaults to
+`0.25`). Auxiliary loss options inherit the main `extra` settings except for
+strides, which default to `[4, 8, 16]` for the P2/P3/P4 head. Override them to
+match your head, e.g. `"extra": {"aux_loss": {"strides": [4, 8, 16], "topk": 5}}`.
+Validation and prediction use the main head; ONNX export omits the auxiliary layers.
+
 ## Augmentation
 
 Controlled per-run via the train config:
@@ -334,6 +343,8 @@ names:
 Relative dataset roots are resolved against the YAML file's directory. Each image has a matching label file with the same stem, containing one object per line in YOLO format: `class_id center_x center_y width height` with normalized coordinates. Populate the image and label directories for both splits before starting training.
 
 ### Create a training configuration
+
+The training `imgsz` sets the reference image size for initializing each detection head's classification bias. It does not fix the input dimensions at inference.
 
 Save this example as `train.json`:
 

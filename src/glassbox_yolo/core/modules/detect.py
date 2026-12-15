@@ -30,7 +30,7 @@ class Detect(nn.Module):
     export = False
     shape = None
 
-    def __init__(self, number_classes: int, channels: List[int], img_size: int = 640) -> None:
+    def __init__(self, number_classes: int, channels: List[int], img_size: int = 640, strides: List[int] = [8, 16, 32],is_aux: bool = False) -> None:
         super().__init__()
         if not channels:
             raise ValueError("Detect head requires at least one input channel entry")
@@ -39,8 +39,9 @@ class Detect(nn.Module):
         self.len_of_channels = len(channels)
         self.reg_max = 16
         self.no = self.number_classes + self.reg_max * 4
-        self.stride = torch.tensor([8.0, 16.0, 32.0][: self.len_of_channels])  # torch.zeros(self.len_of_channels)
+        self.stride = torch.tensor(strides[: self.len_of_channels])  # torch.zeros(self.len_of_channels)
         self.img_size = img_size
+        self.is_aux = is_aux
 
         bbox_conv_channels = max((16, channels[0] // 4, self.reg_max * 4))
         class_conv_channels = max(channels[0], min(self.number_classes, 100))
