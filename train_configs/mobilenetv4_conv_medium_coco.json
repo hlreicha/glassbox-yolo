@@ -1,0 +1,29 @@
+{
+    "model": "./src/glassbox_yolo/model_config/mobilenetv4_conv_medium_yolo11n.yaml",
+    "data": "/home/ml-pc/data/object_detector_data/yolo/coco/coco.yaml",
+    "project": "trained_models/pretrain_models",
+    "name": "mobilenetv4_conv_medium_yolo11n_coco",
+    "pretrained": null,
+    "resume": false,
+    "epochs": 550,
+    "batch_size": 32,
+    "imgsz": 640,
+    "workers": 6,
+    "device": "auto",
+    "seed": 0,
+    "optimizer": "sgd",
+    "lr0": 0.01,
+    "lrf": 0.01,
+    "patience": 100,
+    "export_onnx": false,
+    "extra": {
+        "expand_small_boxes": true,
+        "nc": 80,
+        "reg_max": 16,
+        "strides": [8, 16, 32],
+        "box_gain": 7.5,
+        "cls_gain": 0.5,
+        "dfl_gain": 1.5,
+        "topk": 10
+    }
+}

@@ -255,6 +255,19 @@ Set `model` to `yolo11n.yaml`, `yolo11s.yaml`, `yolo11m.yaml`, `yolo11l.yaml`, `
 
 For YOLOv8 detection, set `model` to `yolov8n.yaml`, `yolov8s.yaml`, `yolov8m.yaml`, `yolov8l.yaml`, or `yolov8x.yaml`. `yolov8.yaml` defaults to nano. Leave `pretrained` unset to train from scratch. These presets do not download YOLOv8 weights.
 
+### MobileNetV4 backbone
+
+The [MobileNetV4 Conv-Small preset](src/glassbox_yolo/model_config/mobilenetv4_conv_small_yolo11n.yaml) replaces the YOLO11n backbone but keeps its neck and detection head. At 640×640, the full detector used 11% fewer parameters than YOLO11n and had 27% lower CPU latency. On the RTX 3090 the difference was just 0.13 ms per image. Conv-Small scored 0.34 points lower on mAP50-95.
+
+| Detector at 640×640 | Parameters | mAP50 (%) | mAP50-95 (%) | Core i9-12900K (ms/image) | RTX 3090 (ms/image) |
+|---|---:|---:|---:|---:|---:|
+| YOLO11n | 2,624,080 | 53.79 | 38.19 | 13.28 | 2.29 |
+| MobileNetV4 Conv-Small + YOLO11n neck/head | 2,338,128 | 53.64 | 37.85 | 9.66 | 2.15 |
+
+Accuracy uses the Glassbox validator on all 5,000 COCO val2017 images. Latency is the mean forward-pass time on those images using ONNX Runtime 1.20.2 (FP32, batch 1, CPU or CUDA), excluding preprocessing and NMS.
+
+**320×320 results:** TBD.
+
 ### Auxiliary branches
 
 Set `model` to [yolo11n_auxhead.yaml](src/glassbox_yolo/model_config/yolo11n_auxhead.yaml) to train nano with an aux branch. The aux head uses P2/P3/P4 and learns from the same labels as the main P3/P4/P5 head. Validation and prediction use the main head's detections. ONNX export leaves out the aux branch. Use [yolo11n.yaml](src/glassbox_yolo/model_config/yolo11n.yaml) for nano without aux.
@@ -359,6 +372,26 @@ This fine-tunes the official nano checkpoint for the two example classes. Use `w
 ```bash
 uv run glassbox-yolo train --config train.json
 ```
+
+To train the [MobileNetV4-Hybrid-Medium + YOLO11n detector](./src/glassbox_yolo/model_config/mobilenetv4_hybrid_medium_yolo11n.yaml)
+on COCO, set `data` in the [training config](./train_configs/mobilenetv4_hybrid_medium_coco.json) to your COCO dataset YAML and run:
+
+```bash
+glassbox-yolo train --config train_configs/mobilenetv4_hybrid_medium_coco.json
+```
+
+The backbone loads ImageNet weights through `timm` (downloaded on first use unless cached).
+The YOLO neck and detection head train from scratch, so no YOLO checkpoint is required.
+
+For a smaller convolution-only backbone with the same neck, head, and COCO schedule,
+use the [MobileNetV4-Conv-Small training config](./train_configs/mobilenetv4_conv_small_coco.json):
+
+```bash
+glassbox-yolo train --config train_configs/mobilenetv4_conv_small_coco.json
+```
+
+The [Conv-Medium COCO preset](./train_configs/mobilenetv4_conv_medium_coco.json)
+uses the stock ImageNet-pretrained convolution-only backbone with the same YOLO11n neck and head.
 
 You can override the JSON settings for one run from the command line.
 

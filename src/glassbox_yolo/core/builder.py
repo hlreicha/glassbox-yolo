@@ -16,6 +16,10 @@ from .modules import (
     Conv,
     Detect,
     DetectV8,
+    MobileNetv4Stage1,
+    MobileNetv4Stage2,
+    MobileNetv4Stage3,
+    load_mobilenetv4_backbone,
 )
 from .utils import make_divisible
 
@@ -28,6 +32,10 @@ MODULE_REGISTRY = {
     "C2PSA": C2PSA,
     "Concat": Concat,
     "Detect": Detect,
+    "load_mobilenetv4_backbone": load_mobilenetv4_backbone,
+    "MobileNetv4Stage1": MobileNetv4Stage1,
+    "MobileNetv4Stage2": MobileNetv4Stage2,
+    "MobileNetv4Stage3": MobileNetv4Stage3,
     "DetectV8": DetectV8,
 }
 
@@ -117,7 +125,7 @@ def parse_model(
     module_defs = model_config.get("backbone", []) + model_config.get("head", []) + model_config.get("aux", [])
     if not module_defs:
         raise ValueError("Model configuration missing backbone/head definitions")
-
+    mobilenet_backbone = None
     for i, module_dict in enumerate(module_defs):
         module_name = list(module_dict.keys())[0]
         from_idx = module_dict[module_name]["from_idx"]
@@ -141,6 +149,7 @@ def parse_model(
         num_of_repeats = round_repeats(int(num_of_repeats), depth_multiple)
 
         out_channels: int | None = None
+        module: nn.Module | None = None
 
         if module_cls in {Conv, SPPF, C2f, C3k, C3k2, C2PSA}:
             in_channels = widths[0]
@@ -150,6 +159,13 @@ def parse_model(
                 args.insert(2, num_of_repeats)
                 num_of_repeats = 1
             out_channels = out
+        elif module_cls in {MobileNetv4Stage1, MobileNetv4Stage2, MobileNetv4Stage3}:
+            if num_of_repeats != 1:
+                raise ValueError(f"{module_name} must be used with one repeat")
+            if i == 0:
+                mobilenet_backbone = load_mobilenetv4_backbone(widths[0], *args)
+            module, out_channels = module_cls(mobilenet_backbone, *args)
+
         elif module_cls is Concat:
             out_channels = sum(widths)
         elif module_cls in {Detect, DetectV8}:
@@ -168,10 +184,11 @@ def parse_model(
             else:
                 out_channels = in_channels
 
-        if num_of_repeats > 1 and module_cls not in {Concat, Detect, DetectV8}:
-            module = nn.Sequential(*(module_cls(*args) for _ in range(num_of_repeats)))
-        else:
-            module = module_cls(*args)
+        if module is None:
+            if num_of_repeats > 1 and module_cls not in {Concat, Detect, DetectV8}:
+                module = nn.Sequential(*(module_cls(*args) for _ in range(num_of_repeats)))
+            else:
+                module = module_cls(*args)
 
         module.i = i
         module.f = f if isinstance(from_idx, list) else f[0]
