@@ -35,6 +35,3 @@ model:
     - C3k2: {from_idx: -1, num_of_repeats: 2, args: [1024, True]}
 
     - Detect: {from_idx: [16, 19, 22], num_of_repeats: 1, args: []}
-
-  aux:
-    - Detect: {from_aux_idx: [], from_idx: [2, 16, 19], num_of_repeats: 1, is_aux: True, strides: [4, 8, 16], args: []}
