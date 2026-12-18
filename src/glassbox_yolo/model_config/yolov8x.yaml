@@ -1,0 +1,36 @@
+scale: x
+number_of_classes: 80
+# Channel limits are applied after width scaling by this builder.
+scales:
+  n: [0.33, 0.25, 256]
+  s: [0.33, 0.50, 512]
+  m: [0.67, 0.75, 576]
+  l: [1.00, 1.00, 512]
+  x: [1.00, 1.25, 640]
+
+model:
+  backbone:
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [64, 3, 2]}
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [128, 3, 2]}
+    - C2f: {from_idx: -1, num_of_repeats: 3, args: [128, True]}
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [256, 3, 2]}
+    - C2f: {from_idx: -1, num_of_repeats: 6, args: [256, True]}
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [512, 3, 2]}
+    - C2f: {from_idx: -1, num_of_repeats: 6, args: [512, True]}
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [1024, 3, 2]}
+    - C2f: {from_idx: -1, num_of_repeats: 3, args: [1024, True]}
+    - SPPF: {from_idx: -1, num_of_repeats: 1, args: [1024, 5]}
+  head:
+    - nn.Upsample: {from_idx: -1, num_of_repeats: 1, args: [None, 2, "nearest"]}
+    - Concat: {from_idx: [-1, 6], num_of_repeats: 1, args: [1]}
+    - C2f: {from_idx: -1, num_of_repeats: 3, args: [512, False]}
+    - nn.Upsample: {from_idx: -1, num_of_repeats: 1, args: [None, 2, "nearest"]}
+    - Concat: {from_idx: [-1, 4], num_of_repeats: 1, args: [1]}
+    - C2f: {from_idx: -1, num_of_repeats: 3, args: [256, False]}
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [256, 3, 2]}
+    - Concat: {from_idx: [-1, 12], num_of_repeats: 1, args: [1]}
+    - C2f: {from_idx: -1, num_of_repeats: 3, args: [512, False]}
+    - Conv: {from_idx: -1, num_of_repeats: 1, args: [512, 3, 2]}
+    - Concat: {from_idx: [-1, 9], num_of_repeats: 1, args: [1]}
+    - C2f: {from_idx: -1, num_of_repeats: 3, args: [1024, False]}
+    - DetectV8: {from_idx: [15, 18, 21], num_of_repeats: 1, args: []}

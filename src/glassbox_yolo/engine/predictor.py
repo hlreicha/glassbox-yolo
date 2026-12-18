@@ -45,6 +45,8 @@ class Predictor:
         rgb = np.stack([canvas[:, :, ::-1].transpose(2, 0, 1) for canvas, *_ in prepared])
         batch = torch.from_numpy(np.ascontiguousarray(rgb)).to(self.device).float().div_(255.0)
         out = self.model(batch)
+        if getattr(self.model, "has_aux", False):
+            out = out[0]
         decoded = out[0] if isinstance(out, (tuple, list)) else out
         detections = nms(decoded.float(), conf_thres=self.conf, iou_thres=self.iou, max_det=self.max_det)
         results = []

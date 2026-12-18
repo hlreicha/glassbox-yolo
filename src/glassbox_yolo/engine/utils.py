@@ -270,12 +270,10 @@ class TaskAlignedAssigner(nn.Module):
             self.batch_size,
             target_labels.shape[1],
             self.number_of_classes,
-            dtype=torch.int64,
+            dtype=torch.promote_types(torch.int64, mask_fg.dtype),
             device=target_labels.device,
         )
-        target_scores.scatter_(2, target_labels.unsqueeze(-1), 1)
-
-        target_scores = target_scores * mask_fg.unsqueeze(-1)
+        target_scores.scatter_(2, target_labels.unsqueeze(-1), mask_fg.to(target_scores.dtype).unsqueeze(-1))
 
         return target_labels, target_bboxes, target_scores
 

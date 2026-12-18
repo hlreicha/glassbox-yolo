@@ -173,6 +173,29 @@ class C3k(nn.Module):
         return self.cv3(torch.cat((self.m(self.cv1(x)), self.cv2(x)), 1))
 
 
+class C2f(nn.Module):
+    def __init__(
+        self,
+        in_channels: int,
+        out_channels: int,
+        repeats: int = 1,
+        shortcut: bool = True,
+        groups: int = 1,
+        expansion: float = 0.5,
+    ) -> None:
+        super().__init__()
+        c_ = int(out_channels * expansion)
+        self.cv1 = Conv(in_channels, 2 * c_, 1)
+        self.cv2 = Conv((2 + repeats) * c_, out_channels, 1)
+        self.m = nn.Sequential(*(Bottleneck(c_, c_, shortcut, groups, (3, 3), expansion=1.0) for _ in range(repeats)))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        features = list(self.cv1(x).chunk(2, dim=1))
+        for block in self.m:
+            features.append(block(features[-1]))
+        return self.cv2(torch.cat(features, dim=1))
+
+
 class C3k2(nn.Module):
     def __init__(
         self,

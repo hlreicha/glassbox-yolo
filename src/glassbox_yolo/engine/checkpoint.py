@@ -30,13 +30,18 @@ def resolve_device(preference: str) -> torch.device:
     return torch.device(preference)
 
 
-def _matches(model: torch.nn.Module, state_dict: dict[str, torch.Tensor]) -> bool:
+def _matches(model: torch.nn.Module, state_dict: dict[str, torch.Tensor], *, export: bool) -> bool:
     own = model.state_dict()
-    return own.keys() == state_dict.keys() and all(own[k].shape == v.shape for k, v in state_dict.items())
+    keys_fit = own.keys() <= state_dict.keys() if export else own.keys() == state_dict.keys()
+    return keys_fit and all(value.shape == state_dict[key].shape for key, value in own.items())
 
 
 def load_model_from_checkpoint(
-    weights: str | Path, device: str = "cpu", use_ema: bool = True, model_cfg: str | Path | None = None
+    weights: str | Path,
+    device: str = "cpu",
+    use_ema: bool = True,
+    model_cfg: str | Path | None = None,
+    export: bool = False,
 ) -> LoadedModel:
     """Rebuild a trained model from a trainer checkpoint.
 
@@ -44,11 +49,19 @@ def load_model_from_checkpoint(
     configured scale first, followed by other scales until the weights fit.
     """
     ckpt = load_checkpoint_file(resolve_weights(weights))
-    return restore_checkpoint_model(ckpt, source=str(weights), device=device, use_ema=use_ema, model_cfg=model_cfg)
+    return restore_checkpoint_model(
+        ckpt, source=str(weights), device=device, use_ema=use_ema, model_cfg=model_cfg, export=export
+    )
 
 
 def restore_checkpoint_model(
-    ckpt: Any, *, source: str, device: str = "cpu", use_ema: bool = True, model_cfg: str | Path | None = None
+    ckpt: Any,
+    *,
+    source: str,
+    device: str = "cpu",
+    use_ema: bool = True,
+    model_cfg: str | Path | None = None,
+    export: bool = False,
 ) -> LoadedModel:
     """Reconstruct a detector from an already deserialized trainer checkpoint."""
     if not isinstance(ckpt, dict) or "config" not in ckpt:
@@ -71,15 +84,20 @@ def restore_checkpoint_model(
         trial = deepcopy(cfg)
         if scale is not None:
             trial["scale"] = scale
-        model = SimplifiedDetectionModel(trial, number_of_classes=nc)
-        if _matches(model, state_dict):
+        model = SimplifiedDetectionModel(trial, number_of_classes=nc, img_size=config.imgsz, export=export)
+        if _matches(model, state_dict, export=export):
             break
     else:
         raise ValueError(f"Weights in {source} do not fit any scale of {cfg_path} (tried {scales})")
     if scale != preferred:
         log_info("Checkpoint matches scale '%s' of %s (yaml default is '%s')", scale, cfg_path, preferred)
 
-    model.load_state_dict(state_dict)
+    with torch.no_grad():
+        for name, dest in model.state_dict().items():
+            src = state_dict[name]
+            if dest.shape != src.shape:
+                raise ValueError(f"{name}: model expects {dest.shape}, checkpoint has {src.shape}")
+            dest.copy_(src)
     model.nc = model.number_of_classes
     raw_names = ckpt.get("names") or {}
     names = {int(k): str(v) for k, v in (raw_names.items() if isinstance(raw_names, dict) else enumerate(raw_names))}

@@ -1,12 +1,37 @@
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from typing import List
 
 import torch
 import torch.nn as nn
+from torch.utils.checkpoint import checkpoint
 
 from glassbox_yolo.engine.utils import feats_to_boxes, generate_anchors
 
 from .conv import Conv, DWConv
+
+
+@contextmanager
+def _replay_batchnorm(branch: nn.Module) -> Iterator[None]:
+    # Replay needs batch statistics, but must not update persistent running statistics twice.
+    buffers = [
+        (bn, name, buf)
+        for bn in branch.modules()
+        if isinstance(bn, nn.BatchNorm2d)
+        for name, buf in bn.named_buffers(recurse=False)
+    ]
+    try:
+        for bn, name, buf in buffers:
+            setattr(bn, name, buf.clone())
+        yield
+    finally:
+        for bn, name, buf in buffers:
+            setattr(bn, name, buf)
+
+
+def _checkpoint_branch(branch: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    return checkpoint(branch, x, use_reentrant=False, context_fn=lambda: (nullcontext(), _replay_batchnorm(branch)))
 
 
 class DFL(nn.Module):
@@ -30,17 +55,26 @@ class Detect(nn.Module):
     export = False
     shape = None
 
-    def __init__(self, number_classes: int, channels: List[int], img_size: int = 640) -> None:
+    def __init__(
+        self,
+        number_classes: int,
+        channels: List[int],
+        img_size: int = 640,
+        strides: List[int] | None = None,
+        is_aux: bool = False,
+    ) -> None:
         super().__init__()
         if not channels:
             raise ValueError("Detect head requires at least one input channel entry")
 
+        resolved_strides = strides if strides is not None else [8, 16, 32]
         self.number_classes = number_classes
         self.len_of_channels = len(channels)
         self.reg_max = 16
         self.no = self.number_classes + self.reg_max * 4
-        self.stride = torch.tensor([8.0, 16.0, 32.0][: self.len_of_channels])  # torch.zeros(self.len_of_channels)
+        self.stride = torch.tensor(resolved_strides[: self.len_of_channels])
         self.img_size = img_size
+        self.is_aux = is_aux
 
         bbox_conv_channels = max((16, channels[0] // 4, self.reg_max * 4))
         class_conv_channels = max(channels[0], min(self.number_classes, 100))
@@ -54,22 +88,28 @@ class Detect(nn.Module):
             for c in channels
         )
         self.class_conv = nn.ModuleList(
-            nn.Sequential(
-                nn.Sequential(DWConv(c, c, 3), Conv(c, class_conv_channels, 1)),
-                nn.Sequential(
-                    DWConv(class_conv_channels, class_conv_channels, 3),
-                    Conv(class_conv_channels, class_conv_channels, 1),
-                ),
-                nn.Conv2d(class_conv_channels, self.number_classes, 1),
-            )
-            for c in channels
+            self._classification_branch(c, class_conv_channels, number_classes) for c in channels
         )
 
         self.dfl = DFL(self.reg_max)
 
+    @staticmethod
+    def _classification_branch(c: int, hidden: int, nc: int) -> nn.Sequential:
+        return nn.Sequential(
+            nn.Sequential(DWConv(c, c, 3), Conv(c, hidden, 1)),
+            nn.Sequential(DWConv(hidden, hidden, 3), Conv(hidden, hidden, 1)),
+            nn.Conv2d(hidden, nc, 1),
+        )
+
     def forward(self, xs: List[torch.Tensor]) -> List[torch.Tensor]:
+        recompute = self.is_aux and self.training and torch.is_grad_enabled() and xs[0].is_cuda
         for i in range(self.len_of_channels):
-            xs[i] = torch.cat((self.bbox_conv[i](xs[i]), self.class_conv[i](xs[i])), 1)
+            box, cls = self.bbox_conv[i], self.class_conv[i]
+            x = xs[i]
+            if recompute:
+                xs[i] = torch.cat((_checkpoint_branch(box, x), _checkpoint_branch(cls, x)), 1)
+            else:
+                xs[i] = torch.cat((box(x), cls(x)), 1)
         if self.training:
             return xs
         outputs = self.process_for_inference(xs)
@@ -93,3 +133,9 @@ class Detect(nn.Module):
         for bbox_conv, class_conv, stride in zip(self.bbox_conv, self.class_conv, self.stride):
             bbox_conv[-1].bias.data[:] = 1.0
             class_conv[-1].bias.data[:] = math.log(5 / self.number_classes / (self.img_size / stride) ** 2)
+
+
+class DetectV8(Detect):
+    @staticmethod
+    def _classification_branch(c: int, hidden: int, nc: int) -> nn.Sequential:
+        return nn.Sequential(Conv(c, hidden, 3), Conv(hidden, hidden, 3), nn.Conv2d(hidden, nc, 1))

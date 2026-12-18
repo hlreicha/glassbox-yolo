@@ -56,7 +56,7 @@ def build_model(config: SimplifiedConfig, *, weights: Optional[str] = None) -> S
 
     if not isinstance(model_reference, dict):
         model_reference = resolve_model_cfg(model_reference)
-    detection_model = SimplifiedDetectionModel(model_reference, number_of_classes=nc)
+    detection_model = SimplifiedDetectionModel(model_reference, number_of_classes=nc, img_size=config.imgsz)
 
     if state_dict is not None:
         apply_state_dict(state_dict, detection_model, policy=WeightLoadingPolicy(config.weight_loading_policy))
