@@ -63,7 +63,7 @@ def test_train_mode_returns_one_feature_map_per_stride() -> None:
 
 
 def test_configured_image_size_initializes_main_and_aux_biases(tiny_config) -> None:
-    tiny_config.model = str(MODEL_YAML.with_name("yolo11n.yaml"))
+    tiny_config.model = str(MODEL_YAML.with_name("yolo11n_auxhead.yaml"))
     tiny_config.imgsz = 320
     model = build_model(tiny_config)
     for head, strides in zip(model.model[-2:], ([8, 16, 32], [4, 8, 16]), strict=True):

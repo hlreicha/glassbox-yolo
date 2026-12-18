@@ -85,7 +85,7 @@ def test_restore_actual_legacy_dataclass(tmp_path: Path, monkeypatch: pytest.Mon
 @pytest.mark.parametrize("aux", [False, True])
 def test_training_checkpoint_roundtrip(tiny_config: SimplifiedConfig, tmp_path: Path, aux: bool) -> None:
     config = tiny_config.updated(
-        model=str(Path(tiny_config.model).with_name("yolo11n.yaml")) if aux else tiny_config.model,
+        model=str(Path(tiny_config.model).with_name("yolo11n_auxhead.yaml" if aux else "yolo11n.yaml")),
         project=str(tmp_path),
         name="smoke",
         export_onnx=False,
@@ -94,6 +94,7 @@ def test_training_checkpoint_roundtrip(tiny_config: SimplifiedConfig, tmp_path: 
         reference_batch_size=tiny_config.batch_size,
     )
     trainer = Trainer(build_model(config), config)
+    assert trainer.has_aux == aux
     before = next(trainer.model.parameters()).detach().clone()
     result = trainer.fit()
     assert not torch.equal(before, next(trainer.model.parameters()))
@@ -118,7 +119,7 @@ def test_training_checkpoint_roundtrip(tiny_config: SimplifiedConfig, tmp_path: 
 
 def test_aux_loss_overrides_are_independent() -> None:
     config = load_config({
-        "model": "yolo11n.yaml", "data": "data.yaml", "training": {"aux_lambda": 0.4},
+        "model": "yolo11n_auxhead.yaml", "data": "data.yaml", "training": {"aux_lambda": 0.4},
         "extra": {"box_gain": 7.5, "aux_loss": {"topk": 3}},
     })
     assert config.aux_lambda == 0.4
